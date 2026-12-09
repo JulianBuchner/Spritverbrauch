@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vuetify from 'vite-plugin-vuetify'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -10,10 +10,13 @@ const REPO_NAME = 'Spritverbrauch'
 
 // Local development without the hub: `npm run server` starts the document
 // store on 127.0.0.1:3200, and this proxy strips the prefix the hub would
-// strip (`/Spritverbrauch/api/*` -> `/*`).
+// strip (`/Spritverbrauch/api/*` -> `/*`). DEV_API_TARGET (env or .env.local)
+// overrides the target where 3200 is taken, e.g. on the M3 next to production.
+const API_TARGET =
+  loadEnv('development', process.cwd(), 'DEV_').DEV_API_TARGET || 'http://127.0.0.1:3200'
 const apiProxy = {
   [`/${REPO_NAME}/api`]: {
-    target: 'http://127.0.0.1:3200',
+    target: API_TARGET,
     rewrite: (path: string) => path.replace(new RegExp(`^/${REPO_NAME}/api`), ''),
   },
 }
