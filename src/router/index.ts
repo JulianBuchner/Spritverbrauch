@@ -1,4 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { useAppStore } from '../store/app'
+import { strings } from '../strings'
 import OverviewView from '../views/OverviewView.vue'
 import LogView from '../views/LogView.vue'
 import CarsView from '../views/CarsView.vue'
@@ -24,4 +26,15 @@ export const router = createRouter({
     { path: '/appearance', redirect: '/settings' },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+// A page that cannot be loaded (its chunk failed, for example because a deploy
+// replaced the files while the app was open) would otherwise leave the user on
+// the old page without a word.
+router.onError((error: unknown) => {
+  console.error(error)
+  useAppStore().showSnackbar(strings.pageLoadError, {
+    timeoutMs: 10_000,
+    action: { label: strings.reload, onAction: () => window.location.reload() },
+  })
 })

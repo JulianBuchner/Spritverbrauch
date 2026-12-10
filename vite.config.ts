@@ -62,20 +62,9 @@ export default defineConfig({
     // renderer is ~530 kB minified on its own; it loads only with the prices
     // and statistics pages.
     chunkSizeWarningLimit: 600,
-    rolldownOptions: {
-      output: {
-        // Libraries in their own chunks: their content hashes stay stable
-        // across app deploys, so the service worker re-fetches only the
-        // changed app chunk.
-        codeSplitting: {
-          groups: [
-            { name: 'echarts', test: /[\\/]node_modules[\\/](echarts|zrender)[\\/]/ },
-            { name: 'leaflet', test: /[\\/]node_modules[\\/]leaflet[\\/]/ },
-            { name: 'vendor', test: /[\\/]node_modules[\\/](vue|@vue|vue-router|pinia|idb-keyval)[\\/]/ },
-          ],
-        },
-      },
-    },
+    // No manual chunk groups: the ECharts group took a bundler helper from
+    // the app chunk that imports it, a cycle that broke loading the prices and
+    // statistics pages in production (TypeError: e is not a function).
   },
   test: {
     environment: 'node',

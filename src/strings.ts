@@ -194,6 +194,8 @@ export const strings = {
 
   // Persistence errors
   loadError: 'Daten konnten nicht geladen werden',
+  pageLoadError: 'Seite konnte nicht geladen werden.',
+  reload: 'Neu laden',
   saveError: 'Daten konnten nicht gespeichert werden',
   syncConflict: 'Daten wurden auf einem anderen Gerät geändert und neu geladen',
   syncOffline: 'Server nicht erreichbar – Änderungen werden später synchronisiert',
