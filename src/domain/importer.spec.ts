@@ -38,7 +38,7 @@ describe('importBackup — reference fixture, state A (SPEC 12.1)', () => {
     expect(excluded).toHaveLength(3)
     expect(excluded.every((entry) => entry.carId === golf7.id)).toBe(true)
     expect(
-      excluded.map((entry) => [entry.tripKm, entry.liters, entry.costCents]),
+      excluded.map((entry) => [entry.tripKm, entry.quantity, entry.costCents]),
     ).toEqual([
       [921, 50, 0],
       [0, 0, 4500],
@@ -53,7 +53,7 @@ describe('importBackup — reference fixture, state A (SPEC 12.1)', () => {
     expect(averages.totalCount).toBe(35)
     expect(averages.includedCount).toBe(32)
     expect(formatKm(sums.km)).toBe('26.652')
-    expect(formatLiters(sums.liters)).toBe('1.498,97')
+    expect(formatLiters(sums.quantity)).toBe('1.498,97')
     expect(formatMoney(sums.cents)).toBe('2.333,10')
     expect(formatLPer100(averages.litersPer100Km)).toBe('5,45')
     expect(formatCentsPer100(averages.centsPer100Km)).toBe('8,53')
@@ -67,7 +67,7 @@ describe('importBackup — reference fixture, state A (SPEC 12.1)', () => {
     expect(averages.totalCount).toBe(36)
     expect(averages.includedCount).toBe(36)
     expect(formatKm(sums.km)).toBe('19.617')
-    expect(formatLiters(sums.liters)).toBe('1.307,43')
+    expect(formatLiters(sums.quantity)).toBe('1.307,43')
     expect(formatMoney(sums.cents)).toBe('1.972,04')
     expect(formatLPer100(averages.litersPer100Km)).toBe('6,66')
     expect(formatCentsPer100(averages.centsPer100Km)).toBe('10,05')
@@ -109,7 +109,7 @@ describe('state B — the 17 placeholder entries unchecked by hand (SPEC 12.2)',
     expect(averages.totalCount).toBe(36)
     expect(averages.includedCount).toBe(19)
     expect(formatKm(sums.km)).toBe('19.617')
-    expect(formatLiters(sums.liters)).toBe('1.307,43')
+    expect(formatLiters(sums.quantity)).toBe('1.307,43')
     expect(formatMoney(sums.cents)).toBe('1.972,04')
     expect(formatLPer100(averages.litersPer100Km)).toBe('5,92')
     expect(formatCentsPer100(averages.centsPer100Km)).toBe('9,98')
@@ -144,7 +144,7 @@ describe('value mapping (SPEC 6.2, 12.3)', () => {
 
   it('rounds float32 liter artifacts to 3 decimals: 43.2400016784668 → 43.24', () => {
     const entry = entriesOf(database, 'Golf 5').find((candidate) => candidate.date === '2020-06-08')
-    expect(entry?.liters).toBe(43.24)
+    expect(entry?.quantity).toBe(43.24)
     expect(entry?.tripKm).toBe(500)
     expect(entry?.costCents).toBe(4000)
   })
@@ -152,7 +152,7 @@ describe('value mapping (SPEC 6.2, 12.3)', () => {
   it('rounds float32 price artifacts to integer cents: 60.0099983215332 → 6001', () => {
     const entry = entriesOf(database, 'Golf 5').find((candidate) => candidate.date === '2021-12-20')
     expect(entry?.costCents).toBe(6001)
-    expect(entry?.liters).toBe(43.96)
+    expect(entry?.quantity).toBe(43.96)
   })
 
   it('rounds 97.01000213623047 → 9701 cents', () => {
@@ -161,7 +161,7 @@ describe('value mapping (SPEC 6.2, 12.3)', () => {
   })
 
   it('keeps liters with three decimals: 27.229, 30.015, 33.538, 47.882', () => {
-    const liters = database.entries.map((entry) => entry.liters)
+    const liters = database.entries.map((entry) => entry.quantity)
     for (const expected of [27.229, 30.015, 33.538, 47.882]) {
       expect(liters).toContain(expected)
     }
@@ -235,9 +235,9 @@ describe('empty data sets (SPEC 12.3)', () => {
 })
 
 describe('own-format backup with the optional lastExportedAt settings field', () => {
-  // The importer is unchanged in subtask 6: it only reads themeMode and
-  // seedColor, so the stamp of the exporting installation is not carried
-  // over — the freshly imported dataset has never been exported.
+  // The importer only reads themeMode, so the stamp of the exporting
+  // installation is not carried over — the freshly imported dataset has
+  // never been exported.
   it('imports cleanly and does not carry the stamp over', () => {
     const db = createEmptyDatabase()
     const withStamp = {
@@ -261,7 +261,7 @@ describe('invalid input throws a UI-displayable error (SPEC 6, prompt 01)', () =
   })
 
   it('rejects an unsupported own-format version', () => {
-    expect(() => importBackup({ version: 2 })).toThrow(/Version/)
+    expect(() => importBackup({ version: 3 })).toThrow(/Version/)
   })
 
   it('rejects an own-format backup with a broken entry instead of dropping it', () => {

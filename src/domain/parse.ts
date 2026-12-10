@@ -42,3 +42,13 @@ export function costCentsToInput(costCents: number): string {
   const cents = costCents % 100
   return cents === 0 ? String(euros) : `${euros},${String(cents).padStart(2, '0')}`
 }
+
+// Coordinate field of a query point (SPEC-v2 9.8): decimal degrees with comma
+// or point, an optional leading minus; latitude -90..90, longitude -180..180.
+export function parseCoordinate(raw: string, kind: 'lat' | 'lon'): number | null {
+  const normalized = raw.trim().replace(',', '.').replace('−', '-')
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(normalized)) return null
+  const value = Number(normalized)
+  const limit = kind === 'lat' ? 90 : 180
+  return Number.isFinite(value) && Math.abs(value) <= limit ? value : null
+}

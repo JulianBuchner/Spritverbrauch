@@ -10,6 +10,12 @@ import {
   formatTimestamp,
   localCalendarDate,
   todayLocalDate,
+  formatClock,
+  formatCtDiff,
+  formatDateWithWeekday,
+  formatMinPrice,
+  formatPriceMilli,
+  sinceLabel,
 } from './format'
 
 // Examples straight from SPEC.md section 8.
@@ -107,5 +113,55 @@ describe('todayLocalDate', () => {
     // 2020-12-31 23:59 UTC → already 2021-01-01 in Vienna
     vi.setSystemTime(new Date(1609459140000))
     expect(todayLocalDate()).toBe('2021-01-01')
+  })
+})
+
+describe('v2 short formats (SPEC-v2 10.3)', () => {
+  it('formats fuel prices with 3 decimals', () => {
+    expect(formatPriceMilli(1879)).toBe('1,879')
+    expect(formatPriceMilli(1005)).toBe('1,005')
+    expect(formatPriceMilli(999)).toBe('0,999')
+    expect(formatPriceMilli(null)).toBe('–')
+  })
+
+  it('formats lower bounds', () => {
+    expect(formatMinPrice(1899)).toBe('≥ 1,899')
+  })
+
+  it('formats price differences in cent with sign', () => {
+    expect(formatCtDiff(30)).toBe('+3,0 ct')
+    expect(formatCtDiff(-5)).toBe('−0,5 ct')
+    expect(formatCtDiff(-20)).toBe('−2,0 ct')
+    expect(formatCtDiff(125)).toBe('+12,5 ct')
+    expect(formatCtDiff(0)).toBe('±0')
+    expect(formatCtDiff(null)).toBe('–')
+  })
+
+  it('formats dates with weekday', () => {
+    expect(formatDateWithWeekday('2026-12-07', '2026-12-10')).toBe('Mo, 7. Dezember')
+    expect(formatDateWithWeekday('2025-01-03', '2026-12-10')).toBe('Fr, 3. Jänner 2025')
+  })
+
+  it('formats clock times in Europe/Vienna', () => {
+    expect(formatClock('2026-12-10T06:24:00.000Z')).toBe('07:24')
+    expect(formatClock('2026-07-01T05:24:00.000Z')).toBe('07:24')
+  })
+})
+
+describe('sinceLabel (SPEC-v2 9.5)', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z') // 13:00 in Vienna
+
+  it('same Vienna day: the clock time', () => {
+    expect(sinceLabel('2026-12-10T06:24:00Z', now)).toEqual({ kind: 'time', text: '07:24' })
+    // 23:30 UTC on the 9th is 00:30 on the 10th in Vienna.
+    expect(sinceLabel('2026-12-09T23:30:00Z', now)).toEqual({ kind: 'time', text: '00:30' })
+  })
+
+  it('the day before: yesterday', () => {
+    expect(sinceLabel('2026-12-09T22:00:00Z', now)).toEqual({ kind: 'yesterday' })
+  })
+
+  it('older: the date', () => {
+    expect(sinceLabel('2026-12-07T08:00:00Z', now)).toEqual({ kind: 'date', text: '7. Dezember' })
   })
 })

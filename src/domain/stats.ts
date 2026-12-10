@@ -1,17 +1,18 @@
-// Sums and averages over a car's entries (SPEC.md section 7).
+// Sums and averages over a car's entries (SPEC.md section 7; SPEC-v2 4: `liters` is now
+// `quantity`, in the unit of the car's single energy type).
 import type { Entry } from './types'
 
 // Sums run over ALL entries of the car, regardless of countInStats.
-export function carSums(entries: Entry[]): { km: number; liters: number; cents: number } {
+export function carSums(entries: Entry[]): { km: number; quantity: number; cents: number } {
   let km = 0
-  let liters = 0
+  let quantity = 0
   let cents = 0
   for (const entry of entries) {
     km += entry.tripKm
-    liters += entry.liters
+    quantity += entry.quantity
     cents += entry.costCents
   }
-  return { km, liters, cents }
+  return { km, quantity, cents }
 }
 
 // Averages run only over entries with countInStats === true, as a ratio of
@@ -24,11 +25,11 @@ export function carAverages(entries: Entry[]): {
   totalCount: number
 } {
   const included = entries.filter((entry) => entry.countInStats)
-  const { km, liters, cents } = carSums(included)
+  const { km, quantity, cents } = carSums(included)
   return {
-    litersPer100Km: km === 0 ? null : (liters / km) * 100,
+    litersPer100Km: km === 0 ? null : (quantity / km) * 100,
     centsPer100Km: km === 0 ? null : (cents / km) * 100,
-    centsPerLiter: liters === 0 ? null : cents / liters,
+    centsPerLiter: quantity === 0 ? null : cents / quantity,
     includedCount: included.length,
     totalCount: entries.length,
   }
@@ -42,9 +43,9 @@ export function entryMetrics(entry: Entry): {
   centsPerLiter: number | null
 } {
   return {
-    litersPer100Km: entry.tripKm === 0 ? null : (entry.liters / entry.tripKm) * 100,
+    litersPer100Km: entry.tripKm === 0 ? null : (entry.quantity / entry.tripKm) * 100,
     centsPer100Km: entry.tripKm === 0 ? null : (entry.costCents / entry.tripKm) * 100,
-    centsPerLiter: entry.liters === 0 ? null : entry.costCents / entry.liters,
+    centsPerLiter: entry.quantity === 0 ? null : entry.costCents / entry.quantity,
   }
 }
 

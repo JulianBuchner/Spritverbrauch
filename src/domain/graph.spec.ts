@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import backupReference from './__fixtures__/backup-reference.json'
 import { formatCentsPerLiter } from './format'
-import { GRAPH_METRICS, graphPoints, isDerivedMetric } from './graph'
+import { entriesSince, GRAPH_METRICS, graphPoints, isDerivedMetric, periodStart, priceFrameStart } from './graph'
 import { importBackup } from './importer'
 import type { Database, Entry } from './types'
 
@@ -10,8 +10,12 @@ function makeEntry(overrides: Partial<Entry>): Entry {
     id: 'entry',
     carId: 'car',
     date: '2026-01-01',
+    time: null,
+    energyType: 'diesel',
+    source: 'station',
+    station: null,
     tripKm: 0,
-    liters: 0,
+    quantity: 0,
     costCents: 0,
     isFull: true,
     countInStats: true,
@@ -58,7 +62,7 @@ describe('graphPoints — raw metrics show ALL entries', () => {
   })
 
   it('tripKm and liters return the raw entry fields', () => {
-    const entries = [makeEntry({ date: '2026-03-01', tripKm: 268, liters: 15.01, costCents: 3000 })]
+    const entries = [makeEntry({ date: '2026-03-01', tripKm: 268, quantity: 15.01, costCents: 3000 })]
     expect(graphPoints(entries, 'tripKm')[0].value).toBe(268)
     expect(graphPoints(entries, 'liters')[0].value).toBe(15.01)
   })
@@ -79,7 +83,7 @@ describe('graphPoints — derived metrics gap out excluded entries', () => {
 
   it('an excluded entry stays null even when its metric would be computable', () => {
     const entries = [
-      makeEntry({ tripKm: 500, liters: 40, costCents: 6000, countInStats: false }),
+      makeEntry({ tripKm: 500, quantity: 40, costCents: 6000, countInStats: false }),
     ]
     expect(graphPoints(entries, 'consumption')[0].value).toBeNull()
     expect(graphPoints(entries, 'costPer100Km')[0].value).toBeNull()
@@ -87,7 +91,7 @@ describe('graphPoints — derived metrics gap out excluded entries', () => {
   })
 
   it('an included entry with a zero denominator yields null, never Infinity or NaN', () => {
-    const entries = [makeEntry({ tripKm: 0, liters: 0, costCents: 4500, countInStats: true })]
+    const entries = [makeEntry({ tripKm: 0, quantity: 0, costCents: 4500, countInStats: true })]
     expect(graphPoints(entries, 'consumption')[0].value).toBeNull()
     expect(graphPoints(entries, 'costPer100Km')[0].value).toBeNull()
     expect(graphPoints(entries, 'costPerLiter')[0].value).toBeNull()
@@ -95,7 +99,7 @@ describe('graphPoints — derived metrics gap out excluded entries', () => {
 
   it('costPerLiter of the 268 km / 15,01 l / 30,00 € entry formats as 1,999', () => {
     const points = graphPoints(golf7, 'costPerLiter')
-    const entry = golf7.find((candidate) => candidate.tripKm === 268 && candidate.liters === 15.01)
+    const entry = golf7.find((candidate) => candidate.tripKm === 268 && candidate.quantity === 15.01)
     if (!entry) throw new Error('fixture entry not found')
     const point = points.find((candidate) => candidate.date === entry.date)
     if (!point) throw new Error('point not found')
@@ -126,5 +130,48 @@ describe('graphPoints — ordering and dates', () => {
 
   it('returns an empty array for no entries', () => {
     expect(graphPoints([], 'consumption')).toEqual([])
+  })
+})
+
+describe('periodStart / entriesSince (SPEC-v2 9.6)', () => {
+  it('12 months: the same day one year earlier', () => {
+    expect(periodStart('12m', '2026-12-10')).toBe('2025-12-10')
+    expect(periodStart('12m', '2028-02-29')).toBe('2027-02-28')
+  })
+
+  it('this year and all', () => {
+    expect(periodStart('year', '2026-12-10')).toBe('2026-01-01')
+    expect(periodStart('all', '2026-12-10')).toBeNull()
+  })
+
+  it('filters inclusively', () => {
+    const entries = [{ date: '2025-12-09' }, { date: '2025-12-10' }, { date: '2026-03-01' }]
+    expect(entriesSince(entries, '2025-12-10')).toEqual([{ date: '2025-12-10' }, { date: '2026-03-01' }])
+    expect(entriesSince(entries, null)).toHaveLength(3)
+  })
+})
+
+describe('priceFrameStart (price history time frames)', () => {
+  it('today starts today', () => {
+    expect(priceFrameStart('today', '2026-12-10')).toBe('2026-12-10')
+  })
+
+  it('7 days are today and the six days before, across a month end', () => {
+    expect(priceFrameStart('7d', '2026-12-10')).toBe('2026-12-04')
+    expect(priceFrameStart('7d', '2026-03-03')).toBe('2026-02-25')
+  })
+
+  it('30 days are today and the 29 days before, across a year end', () => {
+    expect(priceFrameStart('30d', '2026-12-10')).toBe('2026-11-11')
+    expect(priceFrameStart('30d', '2027-01-10')).toBe('2026-12-12')
+  })
+
+  it('12 months behave like the statistics period, 29 February included', () => {
+    expect(priceFrameStart('12m', '2026-12-10')).toBe('2025-12-10')
+    expect(priceFrameStart('12m', '2028-02-29')).toBe('2027-02-28')
+  })
+
+  it('all has no start', () => {
+    expect(priceFrameStart('all', '2026-12-10')).toBeNull()
   })
 })

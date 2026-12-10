@@ -1,13 +1,13 @@
-// Persistence of the single `spritverbrauch:db` document (SPEC.md section 5)
-// plus its synchronisation with the app's own document store on the Pi
-// (server/index.ts, reached through the hub at `<BASE_URL>api/docs/db`).
+// Persistence of the single `spritverbrauch:db` document (SPEC.md section 5,
+// SPEC-v2 section 5) plus its synchronisation with the app's own document
+// store (server/index.ts, reached through the hub at `<BASE_URL>api/docs/db`).
 // Server sync is outside SPEC v1; Julian granted an explicit exception on
 // 2026-10-25 for exactly this: a small backend in this repo, syncing the
 // Database document there, IndexedDB as the local copy.
 //
 // Local write paths are unchanged: cars/entries changes are written
-// immediately via saveDatabase(); only settings changes (color picker
-// dragging) go through the 300 ms debounce. flushPendingSave() writes a
+// immediately via saveDatabase(); only settings changes (theme toggle) go
+// through the 300 ms debounce. flushPendingSave() writes a
 // still-pending debounced save when the page is being left.
 //
 // Sync rules (Home-Dashboard/docs/app-integration.md section 4):
@@ -21,10 +21,16 @@
 //   IndexedDB and is retried when the browser comes back online, when the
 //   page becomes visible again, and with the next save.
 // - 401 means the hub session expired; the store sends the user to the login.
+// - Schema (SPEC-v2 4.1, 5): every incoming document (IndexedDB, GET body,
+//   409 body) passes upgradeDocument(); a migrated v1 document is saved as
+//   v2 right away (local + push). PUT carries `X-Client-Schema: 2`; the
+//   server answers 400 to clients without it, and this client reports a 400
+//   as "outdated" instead of "offline".
 // Errors are NOT swallowed here — callers catch them and surface a snackbar
 // via the store.
 import { get, set } from 'idb-keyval'
 import type { Database } from '../domain/types'
+import { upgradeDocument } from '../domain/migrate'
 
 const DB_KEY = 'spritverbrauch:db'
 // Revision of the server document this browser last saw, and whether local
@@ -34,6 +40,8 @@ const SYNC_KEY = 'spritverbrauch:sync'
 const SAVE_DEBOUNCE_MS = 300
 const PUSH_DEBOUNCE_MS = 500
 const DOC_URL = `${import.meta.env.BASE_URL}api/docs/db`
+// Schema version this client writes (SPEC-v2 5).
+const CLIENT_SCHEMA = '2'
 
 type SyncState = { rev: number; pending: boolean }
 
@@ -46,6 +54,8 @@ export type SyncEvent =
   | { type: 'unauthorized' }
   // The server could not be reached; the change stays pending.
   | { type: 'offline' }
+  // The server rejected this client's schema (400) or sent a newer document.
+  | { type: 'outdated' }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let pendingSave: { db: Database; onError: (error: unknown) => void } | null = null
@@ -82,10 +92,21 @@ function writeSyncState(): Promise<void> {
 }
 
 export async function loadDatabase(): Promise<Database | null> {
-  const [local, sync] = await Promise.all([get<Database>(DB_KEY), get<SyncState>(SYNC_KEY)])
+  const [stored, sync] = await Promise.all([get<unknown>(DB_KEY), get<SyncState>(SYNC_KEY)])
   rev = sync?.rev ?? 0
   pending = sync?.pending ?? false
-  lastLocal = local ?? null
+  lastLocal = null
+  if (stored !== undefined && stored !== null) {
+    const { db, migrated } = upgradeDocument(stored)
+    lastLocal = db
+    if (migrated) {
+      // Saved as v2 at once; pullFromServer() sends it (as a pending change)
+      // before pulling, and a 409 brings in a newer server state as usual.
+      pending = true
+      await set(DB_KEY, db)
+      await writeSyncState()
+    }
+  }
   installListeners()
   // Not awaited: the UI renders the local copy right away, the server state
   // arrives through the 'remote' event.
@@ -177,10 +198,24 @@ async function pullFromServer(): Promise<void> {
     return
   }
   if (!response.ok) return
-  const body = (await response.json()) as { data: Database; rev: number }
+  const body = (await response.json()) as { data: unknown; rev: number }
   if (body.rev === rev && lastLocal) return
-  await adoptServerState(body.data, body.rev)
-  emit({ type: 'remote', db: body.data })
+  const upgraded = upgradeIncoming(body.data)
+  if (!upgraded) return
+  await adoptServerState(upgraded.db, body.rev)
+  emit({ type: 'remote', db: upgraded.db })
+  if (upgraded.migrated) schedulePush(upgraded.db)
+}
+
+// Brings a server document to v2; a newer, unknown schema means this client
+// is outdated (reported, nothing adopted).
+function upgradeIncoming(data: unknown): { db: Database; migrated: boolean } | null {
+  try {
+    return upgradeDocument(data)
+  } catch {
+    emit({ type: 'outdated' })
+    return null
+  }
 }
 
 async function adoptServerState(db: Database, serverRev: number): Promise<void> {
@@ -202,7 +237,11 @@ async function pushNow(options: { keepalive?: boolean } = {}): Promise<void> {
   try {
     const response = await fetch(DOC_URL, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Client-Schema': CLIENT_SCHEMA,
+      },
       body: JSON.stringify({ data: db, rev }),
       keepalive: options.keepalive ?? false,
     })
@@ -211,10 +250,28 @@ async function pushNow(options: { keepalive?: boolean } = {}): Promise<void> {
       emit({ type: 'unauthorized' })
       return
     }
+    if (response.status === 400) {
+      // Not offline: the server demands another schema. Keep the change.
+      queuedPush ??= db
+      emit({ type: 'outdated' })
+      return
+    }
     if (response.status === 409) {
-      const body = (await response.json()) as { data: Database; rev: number }
-      await adoptServerState(body.data, body.rev)
-      emit({ type: 'conflict', db: body.data })
+      const body = (await response.json()) as { data: unknown; rev: number }
+      if (body.data === null) {
+        // The server has no document (any more): seed it with this one.
+        rev = 0
+        schedulePush(queuedPush ?? db)
+        return
+      }
+      const upgraded = upgradeIncoming(body.data)
+      if (!upgraded) {
+        queuedPush ??= db
+        return
+      }
+      await adoptServerState(upgraded.db, body.rev)
+      emit({ type: 'conflict', db: upgraded.db })
+      if (upgraded.migrated) schedulePush(upgraded.db)
       return
     }
     if (!response.ok) throw new Error(`PUT ${DOC_URL} failed with HTTP ${response.status}`)

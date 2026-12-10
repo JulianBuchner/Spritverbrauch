@@ -1,8 +1,11 @@
 import { defineStore } from 'pinia'
 import { createEmptyDatabase } from '../domain/types'
 import type { Car, Database, Entry, Settings } from '../domain/types'
+
+export type CarFields = Pick<Car, 'name' | 'isDefault' | 'archived' | 'drivetrain' | 'energyTypes'>
 import type { GraphMetric } from '../domain/graph'
 import { newId } from '../domain/id'
+import { pickDefaultCarId } from '../domain/cars'
 import { loadDatabase, saveDatabase, saveDatabaseDebounced, subscribeSync } from '../persistence/db'
 import type { SyncEvent } from '../persistence/db'
 import { strings } from '../strings'
@@ -23,26 +26,6 @@ const DEFAULT_SNACKBAR_TIMEOUT_MS = 4000
 
 let nextSnackbarId = 1
 
-// Default car (start-up selection rule): the default car; otherwise the car
-// with the youngest entry; otherwise the car at position 0. The active car
-// itself follows the URL (src/navigation/useAppHistory.ts) and falls back to
-// this car.
-export function pickDefaultCarId(db: Database): string | null {
-  if (db.cars.length === 0) return null
-  const defaultCar = db.cars.find((car) => car.isDefault)
-  if (defaultCar) return defaultCar.id
-  let youngestCarId: string | null = null
-  let youngestDate = ''
-  for (const entry of db.entries) {
-    if (entry.date > youngestDate) {
-      youngestDate = entry.date
-      youngestCarId = entry.carId
-    }
-  }
-  if (youngestCarId && db.cars.some((car) => car.id === youngestCarId)) return youngestCarId
-  return db.cars.find((car) => car.position === 0)?.id ?? db.cars[0].id
-}
-
 // Thin shell over the loaded Database document: holds state, calls domain
 // functions, writes to IndexedDB. No computation logic lives here.
 export const useAppStore = defineStore('app', {
@@ -62,6 +45,9 @@ export const useAppStore = defineStore('app', {
     },
     defaultCarId(state): string | null {
       return pickDefaultCarId(state.database)
+    },
+    favoriteStationIds(state): ReadonlySet<number> {
+      return new Set(state.database.settings.favoriteStationIds ?? [])
     },
     carsByPosition(state): Car[] {
       return [...state.database.cars].sort((a, b) => a.position - b.position)
@@ -100,6 +86,9 @@ export const useAppStore = defineStore('app', {
         case 'offline':
           this.showSnackbar(strings.syncOffline)
           break
+        case 'outdated':
+          this.showSnackbar(strings.appOutdated, { timeoutMs: 10000 })
+          break
         case 'unauthorized':
           this.showSnackbar(strings.sessionExpired)
           // Long enough to read the snackbar; the hub's login page brings the
@@ -115,7 +104,7 @@ export const useAppStore = defineStore('app', {
     },
 
     // Cars and entries changes are written immediately; only settings
-    // changes are debounced (color picker dragging).
+    // changes are debounced (theme toggle).
     persistNow() {
       saveDatabase(this.database).catch(() => this.showSnackbar(strings.saveError))
     },
@@ -145,14 +134,18 @@ export const useAppStore = defineStore('app', {
       this.graphMetric = metric
     },
 
-    addCar(name: string, isDefault: boolean) {
+    addCar(fields: CarFields) {
       const car: Car = {
         id: newId(),
-        name,
+        name: fields.name,
         position: this.database.cars.length,
-        isDefault,
+        // An archived car is never the default (SPEC-v2 4).
+        isDefault: fields.isDefault && !fields.archived,
+        archived: fields.archived,
+        drivetrain: fields.drivetrain,
+        energyTypes: fields.energyTypes,
       }
-      if (isDefault) {
+      if (car.isDefault) {
         for (const other of this.database.cars) other.isDefault = false
       }
       this.database.cars.push(car)
@@ -160,14 +153,25 @@ export const useAppStore = defineStore('app', {
       this.persistNow()
     },
 
-    updateCar(carId: string, name: string, isDefault: boolean) {
+    // `convertEntries`: the answer to the energy type question (SPEC-v2 4.1),
+    // moves all entries of the car to the new main energy type.
+    updateCar(carId: string, fields: CarFields, convertEntries = false) {
       const car = this.database.cars.find((c) => c.id === carId)
       if (!car) return
-      car.name = name
+      car.name = fields.name
+      car.drivetrain = fields.drivetrain
+      car.energyTypes = fields.energyTypes
+      car.archived = fields.archived
+      const isDefault = fields.isDefault && !fields.archived
       if (isDefault) {
         for (const other of this.database.cars) other.isDefault = other.id === carId
       } else {
         car.isDefault = false
+      }
+      if (convertEntries) {
+        for (const entry of this.database.entries) {
+          if (entry.carId === carId) entry.energyType = fields.energyTypes[0]
+        }
       }
       this.persistNow()
     },
@@ -249,8 +253,11 @@ export const useAppStore = defineStore('app', {
       this.persistSettings()
     },
 
-    setSeedColor(color: string) {
-      this.database.settings.seedColor = color
+    toggleFavoriteStation(stationId: number) {
+      const ids = this.database.settings.favoriteStationIds ?? []
+      this.database.settings.favoriteStationIds = ids.includes(stationId)
+        ? ids.filter((id) => id !== stationId)
+        : [...ids, stationId]
       this.persistSettings()
     },
   },

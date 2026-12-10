@@ -5,6 +5,7 @@ import {
   parseCostInput,
   parseLitersInput,
   parseTripKmInput,
+  parseCoordinate,
 } from './parse'
 
 describe('parseCostInput', () => {
@@ -92,5 +93,22 @@ describe('prefill strings for the edit form', () => {
     expect(parseLitersInput(litersToInput(43.24))).toBe(43.24)
     expect(parseCostInput(costCentsToInput(9701))).toBe(9701)
     expect(parseCostInput(costCentsToInput(3000))).toBe(3000)
+  })
+})
+
+describe('parseCoordinate', () => {
+  it('accepts comma and point, and a minus sign', () => {
+    expect(parseCoordinate('48,0423', 'lat')).toBe(48.0423)
+    expect(parseCoordinate(' 14.4213 ', 'lon')).toBe(14.4213)
+    expect(parseCoordinate('-33.5', 'lat')).toBe(-33.5)
+    expect(parseCoordinate('−33,5', 'lat')).toBe(-33.5)
+  })
+
+  it('rejects text and values out of range', () => {
+    expect(parseCoordinate('', 'lat')).toBeNull()
+    expect(parseCoordinate('abc', 'lat')).toBeNull()
+    expect(parseCoordinate('91', 'lat')).toBeNull()
+    expect(parseCoordinate('180', 'lon')).toBe(180)
+    expect(parseCoordinate('180.1', 'lon')).toBeNull()
   })
 })

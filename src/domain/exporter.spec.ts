@@ -7,14 +7,28 @@ describe('exportBackup', () => {
   it('sets a fresh ISO-8601 exportedAt and keeps everything else', () => {
     const db: Database = createEmptyDatabase()
     db.exportedAt = '2020-01-01T00:00:00.000Z'
-    db.cars = [{ id: 'car-1', name: 'Golf 7', position: 0, isDefault: true }]
+    db.cars = [
+      {
+        id: 'car-1',
+        name: 'Golf 7',
+        position: 0,
+        isDefault: true,
+        archived: false,
+        drivetrain: 'ice',
+        energyTypes: ['diesel'],
+      },
+    ]
     db.entries = [
       {
         id: 'entry-1',
         carId: 'car-1',
         date: '2026-08-06',
+        time: '07:12',
+        energyType: 'diesel',
+        source: 'station',
+        station: { econtrolId: 1473837, name: 'Turmöl', address: 'Pachergasse 14, Steyr' },
         tripKm: 268,
-        liters: 15.01,
+        quantity: 15.01,
         costCents: 3000,
         isFull: true,
         countInStats: true,
@@ -24,7 +38,7 @@ describe('exportBackup', () => {
 
     const exported = exportBackup(db)
 
-    expect(exported.version).toBe(1)
+    expect(exported.version).toBe(2)
     expect(exported.exportedAt).not.toBe('2020-01-01T00:00:00.000Z')
     expect(Number.isNaN(Date.parse(exported.exportedAt))).toBe(false)
     expect(exported.settings).toEqual(db.settings)
@@ -35,13 +49,13 @@ describe('exportBackup', () => {
   })
 })
 
-describe('createEmptyDatabase (SPEC 5)', () => {
+describe('createEmptyDatabase (SPEC 5, SPEC-v2 4)', () => {
   it('creates the documented first-start state', () => {
     const db = createEmptyDatabase()
-    expect(db.version).toBe(1)
+    expect(db.version).toBe(2)
     expect(db.cars).toEqual([])
     expect(db.entries).toEqual([])
-    expect(db.settings).toEqual({ themeMode: 'system', seedColor: '#3159BD' })
+    expect(db.settings).toEqual({ themeMode: 'system' })
     expect(Number.isNaN(Date.parse(db.exportedAt))).toBe(false)
   })
 })
