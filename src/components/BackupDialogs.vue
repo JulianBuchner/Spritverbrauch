@@ -4,6 +4,7 @@ import { useAppStore } from '../store/app'
 import { useAppHistory } from '../navigation/useAppHistory'
 import { useBackup } from '../composables/useBackup'
 import { strings } from '../strings'
+import UiDialog from './ui/UiDialog.vue'
 
 // The three import dialogs (confirm, result, error), driven by the shared
 // backup state and mounted once in App.vue. Each is an overlay with its own
@@ -48,58 +49,46 @@ const resultText = computed(() => {
     : base
 })
 
-// "Ansehen" leads to the entries list of the default car; choosing it
-// closes the dialog as part of the same history step.
+// "Ansehen" leads to the log of the default car; choosing it closes the
+// dialog as part of the same history step.
 function viewEntries() {
   const defaultCarId = store.defaultCarId
-  if (defaultCarId) void history.selectCar(defaultCarId)
+  if (defaultCarId) void history.openCarPage(defaultCarId, '/log')
   else resultOpen.value = false
 }
 </script>
 
 <template>
-  <v-dialog v-model="confirmOpen" max-width="420" :close-on-back="false">
-    <v-card v-if="state.pending" rounded="lg">
-      <v-card-title>{{ strings.importConfirmTitle }}</v-card-title>
-      <v-card-text>
-        <p>{{ strings.importConfirmFormat(state.pending.formatLabel) }}</p>
-        <p>{{ strings.importConfirmCounts(state.pending.cars, state.pending.entries) }}</p>
-        <p class="import-warning">{{ strings.importConfirmWarning }}</p>
-      </v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn @click="cancelImport">{{ strings.cancel }}</v-btn>
-        <v-btn color="primary" @click="confirmImport">{{ strings.importAction }}</v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <UiDialog v-model:open="confirmOpen" :title="strings.importConfirmTitle" no-close>
+    <template v-if="state.pending">
+      <p>{{ strings.importConfirmFormat(state.pending.formatLabel) }}</p>
+      <p>{{ strings.importConfirmCounts(state.pending.cars, state.pending.entries) }}</p>
+      <p class="import-warning">{{ strings.importConfirmWarning }}</p>
+    </template>
+    <template #actions>
+      <button type="button" class="btn" @click="cancelImport">{{ strings.cancel }}</button>
+      <button type="button" class="btn btn-primary" @click="confirmImport">{{ strings.importAction }}</button>
+    </template>
+  </UiDialog>
 
-  <v-dialog v-model="resultOpen" max-width="420" :close-on-back="false">
-    <v-card rounded="lg">
-      <v-card-title>{{ strings.importResultTitle }}</v-card-title>
-      <v-card-text>{{ resultText }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn color="primary" @click="viewEntries">{{ strings.view }}</v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <UiDialog v-model:open="resultOpen" :title="strings.importResultTitle" no-close>
+    <p>{{ resultText }}</p>
+    <template #actions>
+      <button type="button" class="btn btn-primary" @click="viewEntries">{{ strings.view }}</button>
+    </template>
+  </UiDialog>
 
-  <v-dialog v-model="errorOpen" max-width="420" :close-on-back="false">
-    <v-card rounded="lg">
-      <v-card-title>{{ strings.importErrorTitle }}</v-card-title>
-      <v-card-text>{{ state.error }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn color="primary" @click="dismissError">{{ strings.ok }}</v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <UiDialog v-model:open="errorOpen" :title="strings.importErrorTitle" no-close>
+    <p>{{ state.error }}</p>
+    <template #actions>
+      <button type="button" class="btn btn-primary" @click="dismissError">{{ strings.ok }}</button>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
 .import-warning {
   margin-top: 8px;
-  font-weight: var(--sv-font-weight-medium);
+  font-weight: 600;
 }
 </style>

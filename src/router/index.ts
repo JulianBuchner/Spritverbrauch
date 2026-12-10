@@ -1,21 +1,27 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
+import OverviewView from '../views/OverviewView.vue'
+import LogView from '../views/LogView.vue'
 import CarsView from '../views/CarsView.vue'
-import GraphView from '../views/GraphView.vue'
-import AppearanceView from '../views/AppearanceView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import EntryFormView from '../views/EntryFormView.vue'
 
-// Hash mode so GitHub Pages needs no 404 fallback (SPEC.md section 13).
+// Hash mode: the hub serves only index.html under /Spritverbrauch/, so the
+// server needs no fallback for client routes (SPEC-v2 section 11).
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'home', component: HomeView },
+    { path: '/', name: 'overview', component: OverviewView },
+    { path: '/log', name: 'log', component: LogView },
+    // Loaded on demand: they bring ECharts and Leaflet, the other pages do not.
+    { path: '/prices', name: 'prices', component: () => import('../views/PricesView.vue') },
+    { path: '/stats', name: 'stats', component: () => import('../views/StatsView.vue') },
+    { path: '/cars', name: 'cars', component: CarsView },
+    { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/entry/new', name: 'entry-new', component: EntryFormView },
     { path: '/entry/:id', name: 'entry-edit', component: EntryFormView },
-    { path: '/cars', name: 'cars', component: CarsView },
-    { path: '/graph', name: 'graph', component: GraphView },
-    { path: '/appearance', name: 'appearance', component: AppearanceView },
-    { path: '/settings', name: 'settings', component: SettingsView },
+    // Old bookmarks (SPEC-v2 9.0).
+    { path: '/graph', redirect: '/stats' },
+    { path: '/appearance', redirect: '/settings' },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

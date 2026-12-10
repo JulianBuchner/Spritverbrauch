@@ -9,13 +9,18 @@ import {
   formatMoney,
 } from '../domain/format'
 
-// The visual signature of the app (SPEC.md section 11): a large number with
-// the half-sized unit glued on, sharing a common baseline.
-const props = defineProps<{
-  value: number | null
-  unit: string
-  format: 'km' | 'liters' | 'money' | 'lPer100' | 'centsPer100' | 'centsPerLiter'
-}>()
+// Value with the unit glued on, on a common baseline, no space; `–` for null
+// (SPEC.md 11, SPEC-v2 10.4). Value in Space Grotesk 600, unit in Inter 500
+// at 0.55 x the value size in --ink-2. Sizes: md 20 px (cards), lg 28 px (tiles).
+const props = withDefaults(
+  defineProps<{
+    value: number | null
+    unit: string
+    format: 'km' | 'liters' | 'money' | 'lPer100' | 'centsPer100' | 'centsPerLiter'
+    size?: 'md' | 'lg'
+  }>(),
+  { size: 'md' },
+)
 
 const formatters = {
   km: formatKm,
@@ -30,9 +35,8 @@ const formatted = computed(() => formatters[props.format](props.value))
 </script>
 
 <template>
-  <span class="mv">
-    <span class="mv-val">{{ formatted }}</span>
-    <span class="mv-unit">{{ unit }}</span>
+  <span class="mv" :class="`mv-${size}`">
+    <span class="mv-val">{{ formatted }}</span><span class="mv-unit">{{ unit }}</span>
   </span>
 </template>
 
@@ -40,18 +44,27 @@ const formatted = computed(() => formatters[props.format](props.value))
 .mv {
   display: inline-flex;
   align-items: baseline;
+  white-space: nowrap;
+  --mv-size: 20px;
+}
+
+.mv-lg {
+  --mv-size: 28px;
 }
 
 .mv-val {
-  font-size: var(--sv-font-metric-value);
-  font-weight: var(--sv-font-weight-regular);
-  color: rgb(var(--v-theme-on-surface));
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: var(--mv-size);
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
-/* Same color as the value, half the size — measured from
-   docs/reference/main_window.jpeg. */
 .mv-unit {
-  font-size: var(--sv-font-metric-unit);
-  color: rgb(var(--v-theme-on-surface));
+  font-family: var(--font-text);
+  font-weight: 500;
+  font-size: calc(var(--mv-size) * 0.55);
+  color: var(--ink-2);
 }
 </style>

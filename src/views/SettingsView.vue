@@ -1,81 +1,114 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { Download, Upload } from 'lucide-vue-next'
 import { formatTimestamp } from '../domain/format'
+import type { Settings } from '../domain/types'
 import { useAppStore } from '../store/app'
-import { useAppHistory } from '../navigation/useAppHistory'
 import { useBackup } from '../composables/useBackup'
 import { strings } from '../strings'
+import PageLayout from '../components/shell/PageLayout.vue'
+import UiSegmented from '../components/ui/UiSegmented.vue'
+import PriceDataSettings from '../components/settings/PriceDataSettings.vue'
 import pkg from '../../package.json'
 
-// Settings per SPEC.md section 9.7: app version, car and entry counts,
-// links to export and import, plus the backup hint. No empty placeholders.
+// Settings (SPEC-v2 9.8): appearance, data, price data.
 const store = useAppStore()
-const history = useAppHistory()
 const { startExport, startImport } = useBackup()
+
+const themeOptions: { value: Settings['themeMode']; label: string }[] = [
+  { value: 'light', label: strings.themeModeLight },
+  { value: 'dark', label: strings.themeModeDark },
+  { value: 'system', label: strings.themeModeSystem },
+]
+const themeMode = computed({
+  get: () => store.settings.themeMode,
+  set: (mode) => store.setThemeMode(mode),
+})
 
 const lastExportText = computed(() => {
   const iso = store.settings.lastExportedAt
   return iso ? strings.lastExported(formatTimestamp(iso)) : strings.neverExported
 })
-
-function exportEntries() {
-  void startExport()
-}
 </script>
 
 <template>
-  <v-app-bar flat>
-    <v-btn icon="mdi-arrow-left" @click="history.leavePage()" />
-    <v-app-bar-title class="appbar-title">{{ strings.settings }}</v-app-bar-title>
-  </v-app-bar>
+  <PageLayout :title="strings.settingsTitle">
+    <div class="page-body settings">
+      <section class="card section">
+        <h2>{{ strings.sectionAppearance }}</h2>
+        <UiSegmented v-model="themeMode" :options="themeOptions" :label="strings.themeMode" class="theme" />
+      </section>
 
-  <v-main>
-    <v-list class="settings-list">
-      <v-list-item>
-        <v-list-item-title>{{ strings.appVersion }}</v-list-item-title>
-        <v-list-item-subtitle>{{ pkg.version }}</v-list-item-subtitle>
-      </v-list-item>
+      <section class="card section">
+        <h2>{{ strings.sectionData }}</h2>
+        <dl class="facts">
+          <div>
+            <dt>{{ strings.carCount }}</dt>
+            <dd class="num">{{ store.database.cars.length }}</dd>
+          </div>
+          <div>
+            <dt>{{ strings.entryCount }}</dt>
+            <dd class="num">{{ store.database.entries.length }}</dd>
+          </div>
+          <div>
+            <dt>{{ strings.appVersion }}</dt>
+            <dd class="num">{{ pkg.version }}</dd>
+          </div>
+        </dl>
+        <p class="hint">{{ strings.exportHint }}</p>
+        <p class="muted">{{ lastExportText }}</p>
+        <div class="actions">
+          <button type="button" class="btn" @click="startExport">
+            <Upload :size="16" />{{ strings.exportEntries }}
+          </button>
+          <button type="button" class="btn" @click="startImport">
+            <Download :size="16" />{{ strings.importEntries }}
+          </button>
+        </div>
+      </section>
 
-      <v-list-item>
-        <v-list-item-title>{{ strings.carCount }}</v-list-item-title>
-        <v-list-item-subtitle>{{ store.database.cars.length }}</v-list-item-subtitle>
-      </v-list-item>
-
-      <v-list-item>
-        <v-list-item-title>{{ strings.entryCount }}</v-list-item-title>
-        <v-list-item-subtitle>{{ store.database.entries.length }}</v-list-item-subtitle>
-      </v-list-item>
-
-      <v-divider class="my-2" />
-
-      <p class="backup-hint">{{ strings.backupHint }} {{ lastExportText }}</p>
-
-      <v-list-item @click="exportEntries">
-        <template #prepend>
-          <v-icon icon="mdi-upload" />
-        </template>
-        <v-list-item-title>{{ strings.exportEntries }}</v-list-item-title>
-      </v-list-item>
-
-      <v-list-item @click="startImport">
-        <template #prepend>
-          <v-icon icon="mdi-download" />
-        </template>
-        <v-list-item-title>{{ strings.importEntries }}</v-list-item-title>
-      </v-list-item>
-    </v-list>
-  </v-main>
+      <PriceDataSettings />
+    </div>
+  </PageLayout>
 </template>
 
 <style scoped>
-.settings-list {
-  padding: 8px var(--sv-page-padding-x);
-  background: transparent;
+.settings {
+  max-width: 760px;
 }
 
-.backup-hint {
-  padding: 4px 16px 8px;
-  font-size: var(--sv-font-label);
-  color: rgb(var(--v-theme-on-surface-variant));
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.theme {
+  align-self: flex-start;
+  min-width: min(360px, 100%);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.facts dt {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.facts dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 </style>

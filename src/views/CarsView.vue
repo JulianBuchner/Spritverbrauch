@@ -1,21 +1,38 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { Archive, Car as CarIcon, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { ENERGY } from '../domain/energy'
+import type { Car } from '../domain/types'
 import { useAppStore } from '../store/app'
 import { useAppHistory } from '../navigation/useAppHistory'
-import type { Car } from '../domain/types'
+import { DESKTOP, useMedia } from '../composables/useMedia'
 import { strings } from '../strings'
+import PageLayout from '../components/shell/PageLayout.vue'
 import CarDialog from '../components/CarDialog.vue'
+import UiDialog from '../components/ui/UiDialog.vue'
 
-// Car management per SPEC.md section 9.5 and docs/reference/cars.jpeg. Both
-// dialogs are overlays with their own history entry.
+// Cars (SPEC-v2 9.7): list as v1, plus a collapsed "Archiviert" section.
+// Tapping an archived car opens its log (SPEC-v2 9.0).
 const store = useAppStore()
 const history = useAppHistory()
+const desktop = useMedia(DESKTOP)
+
+const activeCars = computed(() => store.carsByPosition.filter((car) => !car.archived))
+const archivedCars = computed(() => store.carsByPosition.filter((car) => car.archived))
+const archiveOpen = ref(false)
 
 const dialogOpen = history.overlayModel('car-dialog')
 const editedCar = ref<Car | null>(null)
-
-const deleteDialogOpen = history.overlayModel('delete-car')
+const deleteOpen = history.overlayModel('delete-car')
 const carToDelete = ref<Car | null>(null)
+
+function summary(car: Car): string {
+  return strings.carSummary(
+    strings.drivetrainLabel[car.drivetrain],
+    ENERGY[car.energyTypes[0]].label,
+    store.entryCountOfCar(car.id),
+  )
+}
 
 function openCreate() {
   editedCar.value = null
@@ -29,114 +46,179 @@ function openEdit(car: Car) {
 
 function askDelete(car: Car) {
   carToDelete.value = car
-  deleteDialogOpen.value = true
+  deleteOpen.value = true
 }
 
 function confirmDelete() {
   if (carToDelete.value) store.deleteCar(carToDelete.value.id)
-  deleteDialogOpen.value = false
+  deleteOpen.value = false
+}
+
+function openArchivedLog(car: Car) {
+  void history.openCarPage(car.id, '/log')
 }
 </script>
 
 <template>
-  <v-app-bar flat>
-    <v-btn icon="mdi-arrow-left" @click="history.leavePage()" />
-    <v-app-bar-title class="appbar-title">{{ strings.carManagement }}</v-app-bar-title>
-  </v-app-bar>
+  <PageLayout :title="strings.carsTitle">
+    <template #actions>
+      <button v-if="desktop" type="button" class="btn" @click="openCreate">
+        <Plus :size="16" />{{ strings.addCar }}
+      </button>
+      <button v-else type="button" class="icon-btn" :aria-label="strings.addCar" @click="openCreate">
+        <Plus :size="22" />
+      </button>
+    </template>
 
-  <v-main>
-    <v-list v-if="store.carsByPosition.length > 0" class="car-list">
-      <v-list-item v-for="car in store.carsByPosition" :key="car.id" class="car-item">
-        <template #prepend>
-          <div class="car-avatar">
-            <v-icon icon="mdi-car" />
+    <div class="page-body cars">
+      <p v-if="store.carsByPosition.length === 0" class="card hint">{{ strings.noCarsYet }}</p>
+
+      <div v-if="activeCars.length > 0" class="card rows car-list">
+        <div v-for="car in activeCars" :key="car.id" class="car-row">
+          <span class="car-avatar"><CarIcon :size="20" /></span>
+          <span class="car-text">
+            <span class="car-name">
+              {{ car.name }}
+              <span v-if="car.isDefault" class="badge">{{ strings.defaultChip }}</span>
+            </span>
+            <span class="hint">{{ summary(car) }}</span>
+          </span>
+          <button type="button" class="icon-btn" :aria-label="`${strings.edit}: ${car.name}`" @click="openEdit(car)">
+            <Pencil :size="18" />
+          </button>
+          <button type="button" class="icon-btn" :aria-label="`${strings.delete}: ${car.name}`" @click="askDelete(car)">
+            <Trash2 :size="18" />
+          </button>
+        </div>
+      </div>
+
+      <section v-if="archivedCars.length > 0" class="card archive">
+        <button type="button" class="archive-toggle" :aria-expanded="archiveOpen" @click="archiveOpen = !archiveOpen">
+          <Archive :size="18" />
+          <span>{{ strings.archivedSection(archivedCars.length) }}</span>
+          <ChevronDown :size="18" class="chevron" :class="{ open: archiveOpen }" />
+        </button>
+        <div v-if="archiveOpen" class="rows">
+          <div v-for="car in archivedCars" :key="car.id" class="car-row">
+            <button type="button" class="car-open" :aria-label="`${strings.openLog}: ${car.name}`" @click="openArchivedLog(car)">
+              <span class="car-avatar muted-avatar"><CarIcon :size="20" /></span>
+              <span class="car-text">
+                <span class="car-name">{{ car.name }}</span>
+                <span class="hint">{{ summary(car) }}</span>
+              </span>
+            </button>
+            <button type="button" class="icon-btn" :aria-label="`${strings.edit}: ${car.name}`" @click="openEdit(car)">
+              <Pencil :size="18" />
+            </button>
+            <button type="button" class="icon-btn" :aria-label="`${strings.delete}: ${car.name}`" @click="askDelete(car)">
+              <Trash2 :size="18" />
+            </button>
           </div>
-        </template>
+        </div>
+      </section>
+    </div>
+  </PageLayout>
 
-        <v-list-item-title class="car-name">
-          {{ car.name }}
-          <v-chip v-if="car.isDefault" size="small" class="ml-2">
-            {{ strings.defaultChip }}
-          </v-chip>
-        </v-list-item-title>
+  <CarDialog v-model:open="dialogOpen" :car="editedCar" />
 
-        <template #append>
-          <v-btn icon="mdi-pencil" variant="text" @click="openEdit(car)" />
-          <v-btn icon="mdi-delete" variant="text" @click="askDelete(car)" />
-        </template>
-      </v-list-item>
-    </v-list>
-
-    <p v-else class="empty-hint">{{ strings.noCarsYet }}</p>
-
-    <v-btn class="fab" icon="mdi-plus" color="primary-container" @click="openCreate" />
-  </v-main>
-
-  <CarDialog v-model="dialogOpen" :car="editedCar" />
-
-  <v-dialog v-model="deleteDialogOpen" max-width="400" :close-on-back="false">
-    <v-card v-if="carToDelete" rounded="lg">
-      <v-card-title class="dialog-title">
-        {{ strings.deleteCarTitle(carToDelete.name) }}
-      </v-card-title>
-      <v-card-text>
-        {{ strings.deleteCarMessage(store.entryCountOfCar(carToDelete.id)) }}
-      </v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn @click="deleteDialogOpen = false">{{ strings.cancel }}</v-btn>
-        <v-btn color="error" @click="confirmDelete">{{ strings.delete }}</v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <UiDialog v-model:open="deleteOpen" :title="carToDelete ? strings.deleteCarTitle(carToDelete.name) : ''" no-close>
+    <p v-if="carToDelete">{{ strings.deleteCarMessage(store.entryCountOfCar(carToDelete.id)) }}</p>
+    <template #actions>
+      <button type="button" class="btn" @click="deleteOpen = false">{{ strings.cancel }}</button>
+      <button type="button" class="btn btn-danger" @click="confirmDelete">{{ strings.delete }}</button>
+    </template>
+  </UiDialog>
 </template>
 
 <style scoped>
-.car-list {
-  padding: 8px var(--sv-page-padding-x);
-  background: transparent;
+.cars {
+  max-width: 760px;
 }
 
-.car-item {
-  padding-block: 8px;
+.car-list {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.car-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
 }
 
 .car-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--sv-card-radius);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgb(var(--v-theme-primary-container));
-  color: rgb(var(--v-theme-on-primary-container));
-  margin-right: 16px;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.muted-avatar {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.car-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .car-name {
-  font-size: var(--sv-font-list-item);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.car-open {
   display: flex;
   align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
 }
 
-.empty-hint {
-  padding: 24px var(--sv-page-padding-x);
-  font-size: var(--sv-font-list-item);
-  color: rgb(var(--v-theme-on-surface-variant));
+.archive {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
-.fab {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  width: var(--sv-fab-size);
-  height: var(--sv-fab-size);
-  border-radius: var(--sv-fab-radius);
+.archive-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.dialog-title {
-  font-size: var(--sv-font-appbar-title);
-  font-weight: var(--sv-font-weight-regular);
-  white-space: normal;
+.archive-toggle span {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.chevron.open {
+  transform: rotate(180deg);
 }
 </style>
