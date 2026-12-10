@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyAction,
+  applyActions,
   entriesOf,
+  joinLocation,
   loneEntry,
   normalize,
   planTransition,
   ROOT,
+  splitLocation,
   stackFromUrl,
 } from './rules'
 import type { CarContext, HistoryAction, HistoryStack } from './rules'
@@ -412,5 +415,99 @@ describe('acceptance scenarios (docs/bugs/02, "Abnahme")', () => {
     const deleted = applyAction(onCars, { type: 'carDeleted', carId: TEST }, cars)
     const without: CarContext = { ...cars, carIds: [GOLF5, GOLF7] }
     expect(applyAction(deleted, { type: 'back' }, without)).toEqual(ROOT)
+  })
+})
+
+describe('SPEC-v2 9.0: subpages with query', () => {
+  it('a subpage carries its query into the history entry', () => {
+    const stack = applyAction(ROOT, { type: 'openPage', path: '/entry/new?station=4189' }, cars)
+    expect(stack).toEqual(page('/entry/new?station=4189'))
+    expect(entriesOf(stack).map((entry) => entry.path)).toEqual(['/', '/entry/new?station=4189'])
+  })
+
+  it('"Liste | Karte" replaces the subpage entry instead of adding one', () => {
+    const list = page('/prices')
+    const map = applyAction(list, { type: 'openPage', path: '/prices?view=map' }, cars)
+    expect(map).toEqual(page('/prices?view=map'))
+    expect(planTransition(entriesOf(list), entriesOf(map))).toEqual({
+      pop: 0,
+      replace: entriesOf(map)[1],
+      push: [],
+    })
+    const back = applyAction(map, { type: 'openPage', path: '/prices' }, cars)
+    expect(planTransition(entriesOf(map), entriesOf(back)).push).toEqual([])
+  })
+
+  it('back from the map view leads to the home page, not to the list view', () => {
+    const map = run(ROOT, [
+      { type: 'openPage', path: '/prices' },
+      { type: 'openPage', path: '/prices?view=map' },
+    ])
+    expect(applyAction(map, { type: 'back' }, cars)).toEqual(ROOT)
+  })
+
+  it('a deep link with query is a subpage without level 2 below it', () => {
+    expect(stackFromUrl('/prices?view=map', null)).toEqual(page('/prices?view=map'))
+    expect(loneEntry('/prices?view=map', null).path).toBe('/prices?view=map')
+  })
+
+  it('switching subpages from the sidebar replaces the subpage', () => {
+    const stats = run(ROOT, [
+      { type: 'openPage', path: '/prices?view=map' },
+      { type: 'openPage', path: '/stats' },
+    ])
+    expect(entriesOf(stats).map((entry) => entry.path)).toEqual(['/', '/stats'])
+  })
+
+  it('changing the car keeps an open subpage open', () => {
+    expect(applyAction(page('/log'), { type: 'selectCar', carId: GOLF5 }, cars)).toEqual(
+      page('/log', GOLF5),
+    )
+  })
+})
+
+describe('SPEC-v2 9.0: archived cars', () => {
+  // Golf 5 archived: no longer the default candidate, still a car.
+  const withArchived: CarContext = { defaultCarId: GOLF7, carIds: [GOLF5, GOLF7] }
+
+  it('tapping an archived car in /cars selects it and opens its log in one step', () => {
+    const start = page('/cars')
+    const target = applyActions(
+      start,
+      [
+        { type: 'selectCar', carId: GOLF5 },
+        { type: 'openPage', path: '/log' },
+      ],
+      withArchived,
+    )
+    expect(target).toEqual(page('/log', GOLF5))
+    expect(planTransition(entriesOf(start), entriesOf(target))).toEqual({
+      pop: 0,
+      replace: entriesOf(target)[1],
+      push: [entriesOf(target)[2]],
+    })
+  })
+
+  it('back from the archived log shows the archived car overview, then the default', () => {
+    const log = page('/log', GOLF5)
+    const overview = applyAction(log, { type: 'back' }, withArchived)
+    expect(overview).toEqual(home(GOLF5))
+    expect(applyAction(overview, { type: 'back' }, withArchived)).toEqual(ROOT)
+  })
+})
+
+describe('splitLocation / joinLocation', () => {
+  it('splits path and query', () => {
+    expect(splitLocation('/prices?view=map')).toEqual({ path: '/prices', query: { view: 'map' } })
+    expect(splitLocation('/entry/new?station=4189')).toEqual({
+      path: '/entry/new',
+      query: { station: '4189' },
+    })
+    expect(splitLocation('/stats')).toEqual({ path: '/stats', query: {} })
+  })
+
+  it('joins them back', () => {
+    expect(joinLocation('/prices', { view: 'map' })).toBe('/prices?view=map')
+    expect(joinLocation('/stats', {})).toBe('/stats')
   })
 })

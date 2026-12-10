@@ -14,13 +14,15 @@ import type { RouteLocationNormalizedLoaded, RouteLocationRaw } from 'vue-router
 import { router } from '../router'
 import { useAppStore } from '../store/app'
 import {
-  applyAction,
+  applyActions,
   entriesOf,
+  joinLocation,
   loneEntry,
   normalize,
   planTransition,
   ROOT,
   sameStack,
+  splitLocation,
   stackFromUrl,
 } from './rules'
 import type { CarContext, HistoryAction, HistoryEntry, HistoryStack } from './rules'
@@ -37,7 +39,10 @@ export interface AppHistory {
   /** The car the current entry shows (`/?car=<id>`, otherwise the default). */
   activeCarId: ComputedRef<string | null>
   selectCar(carId: string): Promise<void>
+  /** `path` may carry a query (`/prices?view=map`). */
   openPage(path: string): Promise<void>
+  /** Selects a car and opens one of its subpages in one step (archived cars, SPEC-v2 9.0). */
+  openCarPage(carId: string, path: string): Promise<void>
   leavePage(carId?: string): Promise<void>
   openOverlay(id: string): Promise<void>
   closeOverlay(id: string): Promise<void>
@@ -65,6 +70,8 @@ function createAppHistory(): AppHistory {
   // revert (go(+1)), which is awaited through `revertPending`.
   let inFlight = false
   let popInFlight = false
+  // Set by vue-router's history listener, cleared by the same popstate event.
+  let popEventOpen = false
   let revertPending: Promise<void> | null = null
   let resolveRevert: (() => void) | null = null
   let queue: Promise<void> = Promise.resolve()
@@ -92,9 +99,20 @@ function createAppHistory(): AppHistory {
     return { car, page, overlay } as HistoryStack
   }
 
+  // The location a route stands for in the stack: `/` for the home page
+  // (its `car` lives in the stack's level 2), otherwise path plus query.
+  function locationOf(route: RouteLocationNormalizedLoaded): string {
+    if (route.path === '/') return '/'
+    const query: Record<string, string> = {}
+    for (const [key, value] of Object.entries(route.query)) {
+      if (typeof value === 'string') query[key] = value
+    }
+    return joinLocation(route.path, query)
+  }
+
   function readStack(): HistoryStack {
     const route = router.currentRoute.value
-    return storedStack() ?? stackFromUrl(route.path, carParam(route))
+    return storedStack() ?? stackFromUrl(locationOf(route), carParam(route))
   }
 
   function nextAfterEach(): Promise<boolean> {
@@ -128,9 +146,10 @@ function createAppHistory(): AppHistory {
   }
 
   async function navigate(entry: HistoryEntry, replace: boolean): Promise<boolean> {
+    const { path, query } = splitLocation(entry.path)
     const location: RouteLocationRaw = {
-      path: entry.path,
-      query: entry.car === null ? {} : { car: entry.car },
+      path,
+      query: entry.car === null ? query : { ...query, car: entry.car },
       // force: an overlay entry has the same URL as the entry below it.
       force: true,
       // vue-router's HistoryState type wants an index signature; the stack
@@ -163,10 +182,10 @@ function createAppHistory(): AppHistory {
     return run
   }
 
-  function dispatch(action: HistoryAction): Promise<void> {
+  function dispatch(...actions: HistoryAction[]): Promise<void> {
     return enqueue(async () => {
       const current = readStack()
-      const target = applyAction(current, action, carContext())
+      const target = applyActions(current, actions, carContext())
       if (sameStack(current, target)) return
       await transition(entriesOf(current), entriesOf(target))
     })
@@ -223,11 +242,20 @@ function createAppHistory(): AppHistory {
   router.options.history.listen(() => {
     inFlight = true
     popInFlight = true
+    popEventOpen = true
   })
 
   // vue-router's revert after an aborted pop navigation pauses its own
   // listeners; the raw popstate event is the only sign that it completed.
+  // The popstate that started the navigation reaches this listener too, and
+  // only after the aborted navigation has set up the revert (see above): it
+  // must not count as the revert, or the next history step (the discard
+  // dialog's overlay entry) would be written before the revert has happened.
   window.addEventListener('popstate', () => {
+    if (popEventOpen) {
+      popEventOpen = false
+      return
+    }
     if (resolveRevert) resolveRevert()
   })
 
@@ -263,7 +291,11 @@ function createAppHistory(): AppHistory {
     },
   )
 
+  // The store may already be loaded here, for example when the first route
+  // is lazy and router.isReady() waited for its chunk. An immediate watcher
+  // would then call stop() before it is assigned.
   function whenLoaded(): Promise<void> {
+    if (store.loaded) return Promise.resolve()
     return new Promise<void>((resolve) => {
       const stop = watch(
         () => store.loaded,
@@ -272,7 +304,6 @@ function createAppHistory(): AppHistory {
           stop()
           resolve()
         },
-        { immediate: true },
       )
     })
   }
@@ -287,10 +318,11 @@ function createAppHistory(): AppHistory {
     const route = router.currentRoute.value
     const stored = storedStack()
     const car = carParam(route)
-    if (stored === null && (route.path !== '/' || car !== null)) {
+    const location = locationOf(route)
+    if (stored === null && (location !== '/' || car !== null)) {
       await enqueue(async () => {
-        const target = normalize(stackFromUrl(route.path, car), carContext())
-        await transition([loneEntry(route.path, car)], entriesOf(target))
+        const target = normalize(stackFromUrl(location, car), carContext())
+        await transition([loneEntry(location, car)], entriesOf(target))
       })
     } else if (stored?.overlay) {
       await dispatch({ type: 'closeOverlay', id: stored.overlay })
@@ -305,6 +337,8 @@ function createAppHistory(): AppHistory {
 
   const selectCar = (carId: string) => dispatch({ type: 'selectCar', carId })
   const openPage = (path: string) => dispatch({ type: 'openPage', path })
+  const openCarPage = (carId: string, path: string) =>
+    dispatch({ type: 'selectCar', carId }, { type: 'openPage', path })
   const leavePage = (carId?: string) => dispatch({ type: 'leavePage', carId })
   const openOverlay = (id: string) => dispatch({ type: 'openOverlay', id })
   const closeOverlay = (id: string) => dispatch({ type: 'closeOverlay', id })
@@ -314,6 +348,7 @@ function createAppHistory(): AppHistory {
     activeCarId,
     selectCar,
     openPage,
+    openCarPage,
     leavePage,
     openOverlay,
     closeOverlay,

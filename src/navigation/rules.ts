@@ -1,7 +1,8 @@
 // Pure navigation rules from docs/bugs/02-zurueck-navigation.md, section
-// "Soll-Verhalten". No Vue, no router: the input is the current history
-// stack, an action, and the car context; the output is the target stack.
-// useAppHistory maps the result onto vue-router.
+// "Soll-Verhalten", extended by SPEC-v2 9.0 (subpages carry their query).
+// No Vue, no router: the input is the current history stack, an action, and
+// the car context; the output is the target stack. useAppHistory maps the
+// result onto vue-router.
 
 /**
  * The app's history as a stack of at most four levels. Level 1 (`/` with the
@@ -10,7 +11,10 @@
 export interface HistoryStack {
   /** Level 2: id of the car shown on `/?car=<id>`, or null if absent. */
   car: string | null
-  /** Level 3: path of the open subpage, or null if none is open. */
+  /**
+   * Level 3: location of the open subpage, path plus query
+   * (`/prices?view=map`, `/entry/new?station=4189`), or null if none is open.
+   */
   page: string | null
   /** Level 4: id of the open overlay, or null if none is open. */
   overlay: string | null
@@ -27,7 +31,10 @@ export interface CarContext {
 export type HistoryAction =
   /** A car was chosen (drawer). */
   | { type: 'selectCar'; carId: string }
-  /** A subpage is opened; replaces an open subpage. */
+  /**
+   * A subpage is opened; replaces an open subpage. `path` may carry a query;
+   * switching "Liste | Karte" is an openPage with the other query.
+   */
   | { type: 'openPage'; path: string }
   /**
    * The subpage is left (back arrow, save). `carId` is the car chosen in the
@@ -116,9 +123,18 @@ export function applyAction(
   }
 }
 
+/** Applies several actions as one step (one history transition). */
+export function applyActions(
+  stack: HistoryStack,
+  actions: readonly HistoryAction[],
+  cars: CarContext,
+): HistoryStack {
+  return actions.reduce((current, action) => applyAction(current, action, cars), stack)
+}
+
 /** One physical browser history entry. */
 export interface HistoryEntry {
-  /** Route path, e.g. `/` or `/graph`. */
+  /** Route path, on a subpage entry with its query, e.g. `/` or `/prices?view=map`. */
   path: string
   /** `car` query parameter, only on the level 2 entry and its overlay. */
   car: string | null
@@ -190,7 +206,8 @@ export function planTransition(current: HistoryEntry[], target: HistoryEntry[]):
 
 /**
  * The stack a bare URL stands for (`history.state` carries nothing): the
- * home with or without `car`, or a subpage without level 2 below it.
+ * home with or without `car`, or a subpage without level 2 below it. For a
+ * subpage, `path` is its path plus query.
  */
 export function stackFromUrl(path: string, car: string | null): HistoryStack {
   if (path === '/') return { car, page: null, overlay: null }
@@ -200,4 +217,19 @@ export function stackFromUrl(path: string, car: string | null): HistoryStack {
 /** The single physical entry a deep link or cold start lands on. */
 export function loneEntry(path: string, car: string | null): HistoryEntry {
   return { path, car: path === '/' ? car : null, overlay: null, stack: stackFromUrl(path, car) }
+}
+
+/** Splits a subpage location into the route path and its query parameters. */
+export function splitLocation(location: string): { path: string; query: Record<string, string> } {
+  const index = location.indexOf('?')
+  if (index === -1) return { path: location, query: {} }
+  const query: Record<string, string> = {}
+  for (const [key, value] of new URLSearchParams(location.slice(index + 1))) query[key] = value
+  return { path: location.slice(0, index), query }
+}
+
+/** The subpage location for a route path and query (the inverse of splitLocation). */
+export function joinLocation(path: string, query: Record<string, string>): string {
+  const search = new URLSearchParams(query).toString()
+  return search === '' ? path : `${path}?${search}`
 }
