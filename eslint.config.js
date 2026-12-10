@@ -19,6 +19,11 @@ export default tseslint.config(
     },
   },
   {
+    // Node scripts (dev tooling).
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
     // src/domain/ is pure TypeScript: no framework imports allowed.
     files: ['src/domain/**/*.ts'],
     rules: {
