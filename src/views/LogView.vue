@@ -27,6 +27,7 @@ const diffs = useEntryBestDiffs(sorted)
       <p v-if="!store.activeCar" class="card hint">{{ strings.emptyNoCarsHint }}</p>
       <template v-else>
         <TotalsCard :entries="entries" class="log-width" />
+        <h2 v-if="sorted.length > 0" class="list-title log-width">{{ strings.logEntriesTitle }}</h2>
         <p v-if="sorted.length === 0" class="hint">{{ strings.emptyNoEntriesHint }}</p>
         <div v-else class="entry-list">
           <EntryCard
@@ -46,6 +47,11 @@ const diffs = useEntryBestDiffs(sorted)
 .log-width,
 .entry-list {
   max-width: 760px;
+}
+
+.list-title {
+  margin-top: 6px;
+  font-size: 15px;
 }
 
 .entry-list {

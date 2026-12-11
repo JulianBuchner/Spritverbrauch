@@ -203,7 +203,15 @@ export const strings = {
   sessionExpired: 'Sitzung abgelaufen, bitte neu einloggen',
 
   // Entries view
-  totalsLabel: 'Insgesamt:',
+  totalsLabel: 'Insgesamt',
+  totalsCount: (n: number) => (n === 1 ? '1 Eintrag' : `${n} Einträge`),
+  totalsDistance: 'Gefahren',
+  totalsQuantity: 'Getankt',
+  totalsCost: 'Kosten',
+  totalsConsumption: 'Ø Verbrauch',
+  totalsCostPer100: 'Ø Kosten',
+  totalsPrice: 'Ø Preis',
+  logEntriesTitle: 'Einträge',
   sampleHint: (included: number, total: number) => `Ø über ${included} von ${total} Einträgen`,
   notInAverages: 'Nicht in den Durchschnitten',
   entryDeleted: 'Eintrag gelöscht',
