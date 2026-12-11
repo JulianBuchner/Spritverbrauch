@@ -36,20 +36,40 @@ const el = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
 let observer: ResizeObserver | null = null
 
+// Touch screens: ECharts shows the tooltip on a tap and hides it only on
+// another tap inside the chart. Hide it on any press outside the chart, on
+// scrolling and when the data changes.
+let tipShown = false
+function hideTip() {
+  if (tipShown) chart?.dispatchAction({ type: 'hideTip' })
+}
+function onPressOutside(event: PointerEvent) {
+  if (el.value && event.target instanceof Node && !el.value.contains(event.target)) hideTip()
+}
+
 onMounted(() => {
   if (!el.value) return
   chart = echarts.init(el.value, null, { renderer: 'canvas', locale: 'DE' })
+  chart.on('showTip', () => (tipShown = true))
+  chart.on('hideTip', () => (tipShown = false))
   chart.setOption(props.option)
   observer = new ResizeObserver(() => chart?.resize())
   observer.observe(el.value)
+  document.addEventListener('pointerdown', onPressOutside, true)
+  window.addEventListener('scroll', hideTip, { capture: true, passive: true })
 })
 
 watch(
   () => props.option,
-  (option) => chart?.setOption(option, { notMerge: true }),
+  (option) => {
+    hideTip()
+    chart?.setOption(option, { notMerge: true })
+  },
 )
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onPressOutside, true)
+  window.removeEventListener('scroll', hideTip, { capture: true })
   observer?.disconnect()
   chart?.dispose()
   chart = null
