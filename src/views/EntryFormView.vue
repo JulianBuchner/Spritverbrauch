@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import { ChevronRight, MapPin, X } from 'lucide-vue-next'
 import { entryInstant, isValidTime } from '../../server/shared/time.ts'
@@ -288,10 +288,6 @@ const sourceOptions = [
   { value: 'canister' as const, label: strings.sourceCanister },
 ]
 
-onMounted(() => {
-  // Phones: the browser keeps the page scrolled from the list.
-  window.scrollTo(0, 0)
-})
 </script>
 
 <template>

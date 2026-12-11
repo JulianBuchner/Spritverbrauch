@@ -11,6 +11,14 @@ import EntryFormView from '../views/EntryFormView.vue'
 // server needs no fallback for client routes (SPEC-v2 section 11).
 export const router = createRouter({
   history: createWebHashHistory(),
+  // A new page starts at the top (phones kept the scroll position of the page
+  // before, the log opened half way down). Back restores where the page was;
+  // overlays and the list/map switch stay on the same path and keep their place.
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.path === from.path) return false
+    return { top: 0 }
+  },
   routes: [
     { path: '/', name: 'overview', component: OverviewView },
     { path: '/log', name: 'log', component: LogView },
