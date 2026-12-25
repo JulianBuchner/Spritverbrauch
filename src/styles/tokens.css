@@ -1,7 +1,9 @@
 /*
  * Design tokens (SPEC-v2 section 10.1). Every colour of the app lives in this file; components
  * use the variables only. The values without data-theme are the dark ones (before the settings
- * are loaded). src/theme/contrast.spec.ts checks the WCAG AA pairs of both themes.
+ * are loaded). An own accent from the settings overrides --accent, --on-accent and
+ * --accent-text on <html> (src/theme/accent.ts). src/theme/contrast.spec.ts checks the WCAG AA
+ * pairs of both themes.
  */
 :root,
 :root[data-theme='dark'] {
@@ -19,7 +21,7 @@
   --ink-3: #8b8b94;
   --accent: #12c4ee;
   --accent-text: #12c4ee;
-  --accent-soft: rgba(18, 196, 238, 0.12);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --on-accent: #04161c;
   --good: #34d399;
   --warn: #fbbf24;
@@ -35,7 +37,7 @@
   --row-border: rgba(255, 255, 255, 0.06);
   --pin-neutral: #2a2f33;
   --pin-min: #1b1f22;
-  --pin-ring: rgba(18, 196, 238, 0.35);
+  --pin-ring: color-mix(in srgb, var(--accent) 35%, transparent);
   --map-bg: #14181a;
   --map-tile-filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
   --chart-muted: #5c5c66;
@@ -69,7 +71,7 @@
   --ink-3: #6b6b76;
   --accent: #0794bf;
   --accent-text: #066f8f;
-  --accent-soft: rgba(7, 148, 191, 0.12);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --on-accent: #04161c;
   --good: #0f7a55;
   --warn: #9a5b00;
@@ -84,7 +86,7 @@
   --row-border: rgba(10, 10, 11, 0.07);
   --pin-neutral: #ffffff;
   --pin-min: #eef0f3;
-  --pin-ring: rgba(7, 148, 191, 0.35);
+  --pin-ring: color-mix(in srgb, var(--accent) 35%, transparent);
   --map-bg: #e8ecef;
   --map-tile-filter: none;
   --chart-muted: #9a9aa4;
@@ -100,6 +102,10 @@
 :root {
   /* Favourite stations (star); not in the SPEC table, same hue as --warn per theme. */
   --favorite: var(--warn);
+
+  /* Handle of the colour wheel: a white ring with a dark edge, visible on every colour. */
+  --knob: #f7f7f8;
+  --knob-edge: rgba(5, 5, 6, 0.66);
 
   /* Radii (10.2) */
   --radius-chip: 6px;

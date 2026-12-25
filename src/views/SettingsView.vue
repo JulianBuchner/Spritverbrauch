@@ -8,6 +8,7 @@ import { useBackup } from '../composables/useBackup'
 import { strings } from '../strings'
 import PageLayout from '../components/shell/PageLayout.vue'
 import UiSegmented from '../components/ui/UiSegmented.vue'
+import AccentSetting from '../components/settings/AccentSetting.vue'
 import PriceDataSettings from '../components/settings/PriceDataSettings.vue'
 import pkg from '../../package.json'
 
@@ -37,6 +38,7 @@ const lastExportText = computed(() => {
       <section class="card section">
         <h2>{{ strings.sectionAppearance }}</h2>
         <UiSegmented v-model="themeMode" :options="themeOptions" :label="strings.themeMode" class="theme" />
+        <AccentSetting />
       </section>
 
       <section class="card section">

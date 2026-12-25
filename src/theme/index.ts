@@ -1,6 +1,9 @@
 // Light/dark switching (SPEC-v2 E2, 10.1): <html data-theme="dark|light"> follows
-// settings.themeMode, and prefers-color-scheme for 'system'. The accent colour is fixed.
+// settings.themeMode, and prefers-color-scheme for 'system'. settings.accentColor overrides the
+// accent tokens (accent.ts).
 import type { Settings } from '../domain/types'
+import { ACCENT_TOKENS, accentTokens, BASE_TOKENS, type AccentBase } from './accent'
+import { toHex } from './colorWheel'
 
 export type ThemeName = 'light' | 'dark'
 
@@ -14,8 +17,33 @@ export function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
-export function applyTheme(theme: ThemeName): void {
+const baseByTheme = new Map<ThemeName, AccentBase>()
+
+/** The standard accent of the theme: where the colour wheel starts. Needs applyTheme() first. */
+export function standardAccent(theme: ThemeName): string {
+  return baseByTheme.get(theme)!['--accent']
+}
+
+/** Without `accentColor` nothing is overridden: the accent of tokens.css. */
+function applyAccent(theme: ThemeName, accentColor: string | undefined): void {
+  const { style } = document.documentElement
+  for (const token of ACCENT_TOKENS) style.removeProperty(token)
+  if (!baseByTheme.has(theme)) {
+    const hex = (token: string) =>
+      toHex(canvasColor(token).match(/\d+/g)!.slice(0, 3).map(Number))
+    baseByTheme.set(
+      theme,
+      Object.fromEntries(BASE_TOKENS.map((token) => [token, hex(token)])) as AccentBase,
+    )
+  }
+  if (!accentColor) return
+  const tokens = accentTokens(accentColor, baseByTheme.get(theme)!)
+  for (const token of ACCENT_TOKENS) style.setProperty(token, tokens[token])
+}
+
+export function applyTheme(theme: ThemeName, accentColor?: string): void {
   document.documentElement.dataset.theme = theme
+  applyAccent(theme, accentColor)
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute('content', cssVar('--bg'))
 }

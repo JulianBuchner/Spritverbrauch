@@ -81,7 +81,7 @@ function parseOwnFormatV2(raw: Record<string, unknown>): Database {
 }
 
 // Like v1, the export stamp of the exporting installation is not carried over.
-// Favourite stations are carried over.
+// Favourite stations and the accent colour are carried over.
 function parseSettingsV2(value: unknown): Settings {
   const message = 'Die Einstellungen im Backup sind ungültig.'
   if (!isRecord(value)) throw new Error(message)
@@ -89,12 +89,22 @@ function parseSettingsV2(value: unknown): Settings {
   if (themeMode !== 'light' && themeMode !== 'dark' && themeMode !== 'system') {
     throw new Error(message)
   }
+  const settings: Settings = { themeMode }
   const favorites = value.favoriteStationIds
-  if (favorites === undefined) return { themeMode }
-  if (!Array.isArray(favorites) || !favorites.every((id) => Number.isSafeInteger(id) && id > 0)) {
-    throw new Error(message)
+  if (favorites !== undefined) {
+    if (!Array.isArray(favorites) || !favorites.every((id) => Number.isSafeInteger(id) && id > 0)) {
+      throw new Error(message)
+    }
+    settings.favoriteStationIds = [...new Set(favorites as number[])]
   }
-  return { themeMode, favoriteStationIds: [...new Set(favorites as number[])] }
+  const accentColor = value.accentColor
+  if (accentColor !== undefined) {
+    if (typeof accentColor !== 'string' || !/^#[0-9a-f]{6}$/.test(accentColor)) {
+      throw new Error(message)
+    }
+    settings.accentColor = accentColor
+  }
+  return settings
 }
 
 function parseCarV2(value: unknown, index: number): Car {

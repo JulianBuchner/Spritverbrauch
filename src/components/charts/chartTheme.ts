@@ -1,8 +1,8 @@
 // Chart colours and shared option parts (SPEC-v2 9.6): colours come from the
-// tokens, re-read whenever the theme changes.
+// tokens, re-read whenever the theme or the accent changes.
 import { computed } from 'vue'
 import { canvasColor } from '../../theme'
-import { useThemeName } from '../../composables/useTheme'
+import { useAccentColor, useThemeName } from '../../composables/useTheme'
 import { formatPriceMilli } from '../../domain/format'
 
 const SERIES_TOKENS = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6']
@@ -15,9 +15,11 @@ export function seriesDashed(slot: number): boolean {
 
 export function useChartColors() {
   const theme = useThemeName()
+  const accent = useAccentColor()
   return computed(() => {
-    // Dependency only: the tokens below change with it.
+    // Dependencies only: the tokens below change with them.
     void theme.value
+    void accent.value
     return {
       accent: canvasColor('--accent'),
       ink: canvasColor('--ink'),

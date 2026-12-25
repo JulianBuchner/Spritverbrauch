@@ -147,3 +147,26 @@ describe('importBackup — favourite stations in the v2 settings', () => {
     expect(() => importBackup(withFavorites(326))).toThrow('Die Einstellungen im Backup sind ungültig.')
   })
 })
+
+describe('importBackup — accent colour in the v2 settings', () => {
+  function withAccent(accentColor: unknown): Record<string, unknown> {
+    return { ...v2db(), settings: { themeMode: 'dark', accentColor } }
+  }
+
+  it('carries the colour over', () => {
+    const { database } = importBackup(withAccent('#2f7de0'))
+    expect(database.settings).toEqual({ themeMode: 'dark', accentColor: '#2f7de0' })
+  })
+
+  it('imports settings without a colour unchanged', () => {
+    expect(importBackup(v2db()).database.settings).not.toHaveProperty('accentColor')
+  })
+
+  it('rejects anything that is not a colour', () => {
+    for (const wrong of ['', 'red', '#fff', '#2F7DE0', '#2f7de0;', 7, null]) {
+      expect(() => importBackup(withAccent(wrong))).toThrow(
+        'Die Einstellungen im Backup sind ungültig.',
+      )
+    }
+  })
+})

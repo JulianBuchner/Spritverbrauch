@@ -53,6 +53,11 @@ export interface Settings {
    * highlighted in the lists (not part of SPEC-v2, Julian 10.12.2026). Absent = none.
    */
   favoriteStationIds?: number[]
+  /**
+   * Own accent colour '#rrggbb' in lower case (not part of SPEC-v2, Julian
+   * 25.12.2026). Absent = the standard of src/styles/tokens.css.
+   */
+  accentColor?: string
 }
 
 export interface Database {

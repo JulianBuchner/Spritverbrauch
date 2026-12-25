@@ -253,6 +253,13 @@ export const useAppStore = defineStore('app', {
       this.persistSettings()
     },
 
+    /** undefined = standard. */
+    setAccentColor(color: string | undefined) {
+      if (color) this.database.settings.accentColor = color
+      else delete this.database.settings.accentColor
+      this.persistSettings()
+    },
+
     toggleFavoriteStation(stationId: number) {
       const ids = this.database.settings.favoriteStationIds ?? []
       this.database.settings.favoriteStationIds = ids.includes(stationId)
