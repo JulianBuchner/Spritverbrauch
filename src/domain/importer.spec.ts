@@ -9,7 +9,7 @@ import {
   formatLiters,
   formatMoney,
 } from './format'
-import { importBackup } from './importer'
+import { importBackup, ImportError } from './importer'
 import { carAverages, carSums, entryMetrics } from './stats'
 import { createEmptyDatabase } from './types'
 import type { Car, Database, Entry } from './types'
@@ -37,9 +37,7 @@ describe('importBackup — reference fixture, state A (SPEC 12.1)', () => {
     const golf7 = carByName(database, 'Golf 7')
     expect(excluded).toHaveLength(3)
     expect(excluded.every((entry) => entry.carId === golf7.id)).toBe(true)
-    expect(
-      excluded.map((entry) => [entry.tripKm, entry.quantity, entry.costCents]),
-    ).toEqual([
+    expect(excluded.map((entry) => [entry.tripKm, entry.quantity, entry.costCents])).toEqual([
       [921, 50, 0],
       [0, 0, 4500],
       [0, 46.56, 9200],
@@ -189,11 +187,38 @@ describe('timezone handling (SPEC 12.3, TZ=Europe/Vienna)', () => {
     const { database } = importBackup({
       cars: [{ id: 1, name: 'TZ', position: 0, km: -1 }],
       fuelEntries: [
-        { id: 1, carId: 1, km: 100, liter: 10, price: 20, date: 1591574400000, isFull: true, text: '' },
+        {
+          id: 1,
+          carId: 1,
+          km: 100,
+          liter: 10,
+          price: 20,
+          date: 1591574400000,
+          isFull: true,
+          text: '',
+        },
         // 2020-06-08 23:30 UTC is already 2020-06-09 in Vienna
-        { id: 2, carId: 1, km: 100, liter: 10, price: 20, date: 1591659000000, isFull: true, text: '' },
+        {
+          id: 2,
+          carId: 1,
+          km: 100,
+          liter: 10,
+          price: 20,
+          date: 1591659000000,
+          isFull: true,
+          text: '',
+        },
         // 2020-12-31 23:59 UTC crosses the year boundary in Vienna
-        { id: 3, carId: 1, km: 100, liter: 10, price: 20, date: 1609459140000, isFull: true, text: '' },
+        {
+          id: 3,
+          carId: 1,
+          km: 100,
+          liter: 10,
+          price: 20,
+          date: 1609459140000,
+          isFull: true,
+          text: '',
+        },
       ],
     })
     expect(database.entries.map((entry) => entry.date)).toEqual([
@@ -235,7 +260,7 @@ describe('empty data sets (SPEC 12.3)', () => {
 })
 
 describe('own-format backup with the optional lastExportedAt settings field', () => {
-  // The importer only reads themeMode, so the stamp of the exporting
+  // The importer only reads the favourites, so the stamp of the exporting
   // installation is not carried over — the freshly imported dataset has
   // never been exported.
   it('imports cleanly and does not carry the stamp over', () => {
@@ -246,22 +271,21 @@ describe('own-format backup with the optional lastExportedAt settings field', ()
     }
     const { database, stats } = importBackup(withStamp)
     expect(stats).toEqual({ cars: 0, entries: 0, excluded: 0 })
-    expect(database.settings.themeMode).toBe('system')
-    expect(database.settings.lastExportedAt).toBeUndefined()
+    expect(database.settings).toEqual({})
   })
 })
 
-describe('invalid input throws a UI-displayable error (SPEC 6, prompt 01)', () => {
+describe('invalid input throws an error with a code the UI has a sentence for (SPEC 6)', () => {
   it.each([null, undefined, 42, 'text', []])('rejects %j', (raw) => {
-    expect(() => importBackup(raw)).toThrow()
+    expect(() => importBackup(raw)).toThrow(new ImportError('not_a_backup'))
   })
 
   it('rejects an object that is neither own nor reference format', () => {
-    expect(() => importBackup({ foo: 'bar' })).toThrow(/Unbekanntes Dateiformat/)
+    expect(() => importBackup({ foo: 'bar' })).toThrow(new ImportError('format'))
   })
 
   it('rejects an unsupported own-format version', () => {
-    expect(() => importBackup({ version: 3 })).toThrow(/Version/)
+    expect(() => importBackup({ version: 3 })).toThrow(new ImportError('version'))
   })
 
   it('rejects an own-format backup with a broken entry instead of dropping it', () => {
@@ -270,7 +294,7 @@ describe('invalid input throws a UI-displayable error (SPEC 6, prompt 01)', () =
       ...database,
       entries: [{ id: 'x', carId: 'y', date: 'kein-datum' }],
     }
-    expect(() => importBackup(broken)).toThrow(/Eintrag 1/)
+    expect(() => importBackup(broken)).toThrow(new ImportError('entry', 1))
   })
 
   it('rejects a reference entry with a missing field instead of dropping it', () => {
@@ -279,7 +303,7 @@ describe('invalid input throws a UI-displayable error (SPEC 6, prompt 01)', () =
         cars: [{ id: 1, name: 'Golf', position: 0, km: -1 }],
         fuelEntries: [{ id: 1, carId: 1, liter: 10, price: 20, date: 0, isFull: true, text: '' }],
       }),
-    ).toThrow(/Eintrag 1/)
+    ).toThrow(new ImportError('entry', 1))
   })
 
   it('rejects a reference entry pointing to an unknown car', () => {
@@ -290,6 +314,6 @@ describe('invalid input throws a UI-displayable error (SPEC 6, prompt 01)', () =
           { id: 1, carId: 99, km: 100, liter: 10, price: 20, date: 0, isFull: true, text: '' },
         ],
       }),
-    ).toThrow(/unbekanntes Fahrzeug/)
+    ).toThrow(new ImportError('unknown_car', 1))
   })
 })

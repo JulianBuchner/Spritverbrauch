@@ -5,7 +5,9 @@ import prettier from 'eslint-config-prettier'
 import globals from 'globals'
 
 export default tseslint.config(
-  { ignores: ['dist/', 'dev-dist/', 'node_modules/'] },
+  {
+    ignores: ['dist/', 'hub-dev/', 'node_modules/', 'data/', '.claude/'],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/recommended'],
@@ -17,22 +19,31 @@ export default tseslint.config(
       // typescript-eslint turns it off), so browser globals are needed.
       globals: { ...globals.browser },
     },
+    rules: {
+      'vue/multi-word-component-names': 'off',
+    },
   },
   {
-    // Node scripts (dev tooling).
-    files: ['scripts/**/*.mjs'],
+    files: ['server/**/*.ts', 'test/**/*.ts', 'scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    // src/domain/ is pure TypeScript: no framework imports allowed.
+    // Parts of it run in the page.
+    files: ['skill/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
+    // Only here (CLAUDE.md): the calculations stay free of the interface.
     files: ['src/domain/**/*.ts'],
     rules: {
-      'no-restricted-imports': [
+      'no-restricted-imports': ['error', { patterns: ['vue', 'vue/*', 'pinia', '@/*'] }],
+    },
+  },
+  {
+    rules: {
+      '@typescript-eslint/no-unused-vars': [
         'error',
-        {
-          paths: ['vue', 'vuetify', 'pinia'],
-          patterns: ['vue/*', 'vuetify/*', 'pinia/*'],
-        },
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
     },
   },

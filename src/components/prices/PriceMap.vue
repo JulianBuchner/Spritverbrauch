@@ -1,126 +1,135 @@
 <script setup lang="ts">
+/**
+ * Map of the stations (SPEC-v2 9.5): Leaflet with OpenStreetMap tiles. Pins are pills with the price: the
+ * cheapest in the accent, a lower bound dashed with "≥", the picked one with a ring. In the dark theme
+ * the tiles are darkened, not the pins.
+ */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { StationWithPrice } from '../../../server/shared/api.ts'
-import { formatMinPrice, formatPriceMilli } from '../../domain/format'
-import { useAppStore } from '../../store/app'
-import { strings } from '../../strings'
+import { AREA_PANEL_WIDTH } from '@/components/ui/areaPanel'
+import { useIsDesktop } from '@/composables/useMediaQuery'
+import { t } from '@/i18n'
+import { minPrice, price as exactPrice } from '@/lib/format'
+import { useAppStore } from '@/stores/app'
 
-// Leaflet map with OSM tiles (SPEC-v2 9.5). Pins are price pills: the
-// cheapest in accent, others grey, lower bounds dashed with "≥", the selected
-// one with a ring, live ones marked. Tiles are darkened by a CSS filter in
-// the dark theme (token --map-tile-filter); pins are not filtered. Favourite
-// stations get a small star in the pill.
 const props = defineProps<{
   stations: StationWithPrice[]
+  /** Those nearby, asked for just now. */
   live: StationWithPrice[]
   cheapestIds: number[]
-  selectedId: number | null
+  picked: number | null
 }>()
-const emit = defineEmits<{ select: [id: number] }>()
+const emit = defineEmits<{ pick: [id: number] }>()
+
+const store = useAppStore()
+const isDesktop = useIsDesktop()
 
 const el = ref<HTMLDivElement | null>(null)
 let map: L.Map | null = null
 let layer: L.LayerGroup | null = null
 let observer: ResizeObserver | null = null
-let fitted = false
+let wasFitted = false
 
-function pillText(station: StationWithPrice): string {
-  const price = station.price
-  if (price.kind === 'exact') return formatPriceMilli(price.priceMilli)
-  if (price.kind === 'min') return formatMinPrice(price.minMilli)
-  return '–'
+const EDGE = 40
+
+function pinText({ price }: StationWithPrice): string {
+  if (price.kind === 'exact') return exactPrice(price.priceMilli)
+  return price.kind === 'min' ? minPrice(price.minMilli) : '–'
 }
 
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+/** Built from elements, not from HTML: the names come from another service. */
+function pin(station: StationWithPrice, isLive: boolean): L.DivIcon {
+  const pill = document.createElement('span')
+  pill.className = 'pin'
+  pill.classList.toggle('is-cheapest', props.cheapestIds.includes(station.id))
+  pill.classList.toggle('is-vague', station.price.kind !== 'exact')
+  pill.classList.toggle('is-picked', station.id === props.picked)
+  pill.classList.toggle('is-live', isLive)
+  pill.textContent = `${store.favoriteStationIds.has(station.id) ? '★ ' : ''}${pinText(station)}`
+  return L.divIcon({ className: 'pin-place', html: pill, iconSize: [0, 0] })
 }
 
-const store = useAppStore()
-// The star of lucide's icon set, filled (the pills are plain HTML, not Vue).
-const STAR_SVG =
-  '<svg class="pin-fav" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true">' +
-  '<polygon fill="currentColor" points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
-
-function icon(station: StationWithPrice, live: boolean): L.DivIcon {
-  const classes = ['pin']
-  if (station.price.kind === 'exact' && props.cheapestIds.includes(station.id)) classes.push('pin-cheapest')
-  if (station.price.kind === 'min') classes.push('pin-min')
-  if (station.price.kind === 'none') classes.push('pin-none')
-  if (station.id === props.selectedId) classes.push('pin-selected')
-  if (live) classes.push('pin-live')
-  const liveMark = live ? `<span class="pin-live-mark">${strings.liveBadge}</span>` : ''
-  const star = store.favoriteStationIds.has(station.id) ? STAR_SVG : ''
-  return L.divIcon({
-    className: 'pin-anchor',
-    html: `<span class="${classes.join(' ')}">${star}${escapeHtml(pillText(station))}${liveMark}</span>`,
-    iconSize: [0, 0],
-  })
+const all = (): [StationWithPrice, boolean][] => {
+  const ids = new Set(props.stations.map((s) => s.id))
+  return [
+    ...props.stations.map((s): [StationWithPrice, boolean] => [s, false]),
+    ...props.live.filter((s) => !ids.has(s.id)).map((s): [StationWithPrice, boolean] => [s, true]),
+  ]
 }
 
-function render() {
+function draw() {
   if (!map || !layer) return
   layer.clearLayers()
-  const routeIds = new Set(props.stations.map((s) => s.id))
-  const all: [StationWithPrice, boolean][] = [
-    ...props.stations.map((s): [StationWithPrice, boolean] => [s, false]),
-    ...props.live.filter((s) => !routeIds.has(s.id)).map((s): [StationWithPrice, boolean] => [s, true]),
-  ]
-  for (const [station, live] of all) {
-    const marker = L.marker([station.lat, station.lon], {
-      icon: icon(station, live),
+  for (const [station, isLive] of all()) {
+    const isPicked = station.id === props.picked
+    L.marker([station.lat, station.lon], {
+      icon: pin(station, isLive),
       keyboard: true,
-      title: strings.mapPin(station.name, pillText(station)),
-      zIndexOffset: station.id === props.selectedId ? 1000 : props.cheapestIds.includes(station.id) ? 500 : 0,
+      title: `${station.name}: ${pinText(station)}`,
+      zIndexOffset: isPicked ? 1000 : props.cheapestIds.includes(station.id) ? 500 : 0,
     })
-    marker.on('click', () => emit('select', station.id))
-    marker.addTo(layer)
+      .on('click', () => emit('pick', station.id))
+      .addTo(layer)
   }
-  if (!fitted && props.stations.length > 0) {
-    map.fitBounds(L.latLngBounds(props.stations.map((s) => [s.lat, s.lon] as [number, number])), {
-      padding: [32, 32],
-    })
-    fitted = true
-  }
+  if (!wasFitted && props.stations.length) fit()
+}
+
+/** What the panel covers at the left edge. */
+const covered = () => (props.picked !== null && isDesktop.value ? AREA_PANEL_WIDTH : 0)
+
+function fit() {
+  const points = all().map(([s]) => [s.lat, s.lon] as [number, number])
+  if (!map || !points.length) return
+  map.fitBounds(L.latLngBounds(points), {
+    paddingTopLeft: [covered() + EDGE, EDGE],
+    paddingBottomRight: [EDGE, EDGE],
+  })
+  wasFitted = true
+}
+
+defineExpose({ fit, zoom: (steps: number) => map?.setZoom(map.getZoom() + steps) })
+
+/** The picked pin has to be in sight, clear of the panel. */
+function reveal() {
+  const station = all().find(([s]) => s.id === props.picked)?.[0]
+  if (!map || !station) return
+  const { x, y } = map.latLngToContainerPoint([station.lat, station.lon])
+  const size = map.getSize()
+  const left = covered() + EDGE
+  const dx = x < left ? x - left : Math.max(0, x - (size.x - EDGE))
+  const dy = y < EDGE ? y - EDGE : Math.max(0, y - (size.y - EDGE))
+  if (dx || dy) map.panBy([dx, dy])
 }
 
 onMounted(() => {
-  if (!el.value) return
-  map = L.map(el.value, { zoomControl: true, attributionControl: true })
-  map.attributionControl.setPrefix(false)
+  map = L.map(el.value!, { zoomControl: false, attributionControl: false })
+  // On phones the round button is at the bottom right, on a computer the panel at the left.
+  L.control
+    .attribution({ prefix: false, position: isDesktop.value ? 'bottomright' : 'bottomleft' })
+    .addTo(map)
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    attribution: `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${strings.mapAttribution}</a>`,
+    attribution: `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${t('prices.credits')}</a>`,
   }).addTo(map)
   map.setView([48.03, 14.35], 11)
   layer = L.layerGroup().addTo(map)
-  render()
+  draw()
+  reveal()
   observer = new ResizeObserver(() => map?.invalidateSize())
-  observer.observe(el.value)
+  observer.observe(el.value!)
 })
 
-watch(() => [props.stations, props.live, props.cheapestIds, props.selectedId, store.favoriteStationIds], render)
-
-// When the selection comes from the list, bring the pin into view.
 watch(
-  () => props.selectedId,
-  (id) => {
-    const station = [...props.stations, ...props.live].find((s) => s.id === id)
-    if (map && station && !map.getBounds().contains([station.lat, station.lon])) {
-      map.panTo([station.lat, station.lon])
-    }
-  },
+  () => [props.stations, props.live, props.cheapestIds, props.picked, store.favoriteStationIds],
+  draw,
 )
-
-// Live stations: show them together with the commute.
+watch(() => props.picked, reveal)
+// Those nearby: together with the commute.
 watch(
   () => props.live,
-  (live) => {
-    if (!map || live.length === 0) return
-    const points = [...props.stations, ...live].map((s) => [s.lat, s.lon] as [number, number])
-    map.fitBounds(L.latLngBounds(points), { padding: [32, 32] })
-  },
+  (live) => live.length && fit(),
 )
 
 onBeforeUnmount(() => {
@@ -131,106 +140,79 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="el" class="map" role="region" :aria-label="strings.mapLabel" />
+  <div ref="el" class="map"></div>
 </template>
 
 <style scoped>
 .map {
-  width: 100%;
-  height: 100%;
-  min-height: 280px;
-  background: var(--map-bg);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border);
+  position: absolute;
+  inset: 0;
   z-index: 0;
+  background: var(--surface-2);
+  font-family: var(--font-body);
 }
 
-.map :deep(.leaflet-tile-pane) {
-  filter: var(--map-tile-filter);
+:global([data-theme='dark'] .map .leaflet-tile-pane) {
+  filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9);
 }
 
 .map :deep(.leaflet-control-attribution) {
   background: var(--surface);
-  color: var(--ink-2);
-  font-size: 11px;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
 }
 
 .map :deep(.leaflet-control-attribution a) {
-  color: var(--accent-text);
+  color: var(--accent-ink);
 }
 
-.map :deep(.leaflet-bar a) {
-  background: var(--surface);
-  color: var(--ink);
-  border-color: var(--border);
-}
-
-.map :deep(.pin-anchor) {
-  background: none;
+.map :deep(.pin-place) {
   border: 0;
+  background: none;
 }
 
 .map :deep(.pin) {
   position: absolute;
   transform: translate(-50%, -100%);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--pin-neutral);
-  color: var(--ink);
+  padding: 4px 9px;
   border: 1px solid var(--border-strong);
-  font-family: var(--font-num);
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
-  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
-  box-shadow: var(--shadow);
   cursor: pointer;
 }
 
-.map :deep(.pin-cheapest) {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: transparent;
+/* A finger needs more than the pill. */
+.map :deep(.pin)::after {
+  content: '';
+  position: absolute;
+  inset: -9px -4px;
 }
 
-.map :deep(.pin-min),
-.map :deep(.pin-none) {
-  background: var(--pin-min);
-  color: var(--ink-2);
+.map :deep(.is-vague) {
   border-style: dashed;
+  background: var(--surface-2);
+  color: var(--muted);
 }
 
-.map :deep(.pin-selected) {
-  outline: 3px solid var(--pin-ring);
-  outline-offset: 1px;
-}
-
-.map :deep(.pin-live) {
+.map :deep(.is-live) {
   border-color: var(--accent);
 }
 
-.map :deep(.pin-live-mark) {
-  font-family: var(--font-text);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent-text);
-  text-transform: uppercase;
-}
-
-.map :deep(.pin-cheapest .pin-live-mark) {
+.map :deep(.is-cheapest) {
+  border-color: transparent;
+  background: var(--accent);
   color: var(--on-accent);
 }
 
-.map :deep(.pin-fav) {
-  flex: none;
-  margin-left: -2px;
-  color: var(--favorite);
-}
-
-.map :deep(.pin-cheapest .pin-fav) {
-  color: var(--on-accent);
+.map :deep(.is-picked) {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
 }
 </style>

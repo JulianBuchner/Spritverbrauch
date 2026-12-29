@@ -1,6 +1,7 @@
 <script setup lang="ts">
-/** Colour wheel with a brightness slider; pointer and arrow keys (src/theme/colorWheel.ts). */
+/** Colour wheel with a brightness slider; pointer and arrow keys (src/lib/colorWheel.ts). */
 import { computed, ref, watch } from 'vue'
+import { t } from '@/i18n'
 import {
   brightnessTrack,
   hexToHsv,
@@ -10,8 +11,7 @@ import {
   WHEEL_SHADE,
   wheelPoint,
   type Hsv,
-} from '../../theme/colorWheel'
-import { strings } from '../../strings'
+} from '@/lib/colorWheel'
 
 /** Position at the start; `pick` only follows an input. */
 const props = defineProps<{ hex: string }>()
@@ -80,7 +80,7 @@ const brightness = computed({
         :style="{ background: WHEEL_BACKGROUND }"
         tabindex="0"
         role="group"
-        :aria-label="strings.colorWheel"
+        :aria-label="t('color.wheel')"
         @pointerdown="onPointer"
         @pointermove="onPointer"
         @keydown="onKey"
@@ -96,7 +96,7 @@ const brightness = computed({
       type="range"
       min="0"
       max="100"
-      :aria-label="strings.brightness"
+      :aria-label="t('color.brightness')"
     />
   </div>
 </template>
@@ -106,7 +106,7 @@ const brightness = computed({
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   height: 100%;
 }
 
@@ -141,9 +141,9 @@ const brightness = computed({
   width: 26px;
   height: 26px;
   margin: -13px 0 0 -13px;
-  border: 3px solid var(--knob);
+  border: 3px solid var(--glass-text);
   border-radius: 50%;
-  box-shadow: 0 0 0 1.5px var(--knob-edge);
+  box-shadow: 0 0 0 1.5px var(--viewer-shade);
   pointer-events: none;
 }
 
@@ -152,7 +152,7 @@ const brightness = computed({
   appearance: none;
   flex: none;
   width: min(100%, 360px);
-  height: var(--tap);
+  height: var(--touch);
   margin: 0;
   background: transparent;
   cursor: pointer;
@@ -177,19 +177,19 @@ const brightness = computed({
   width: 26px;
   height: 26px;
   margin-top: -6px;
-  border: 3px solid var(--knob);
+  border: 3px solid var(--glass-text);
   border-radius: 50%;
   background: transparent;
-  box-shadow: 0 0 0 1.5px var(--knob-edge);
+  box-shadow: 0 0 0 1.5px var(--viewer-shade);
 }
 
 .brightness::-moz-range-thumb {
   box-sizing: border-box;
   width: 26px;
   height: 26px;
-  border: 3px solid var(--knob);
+  border: 3px solid var(--glass-text);
   border-radius: 50%;
   background: transparent;
-  box-shadow: 0 0 0 1.5px var(--knob-edge);
+  box-shadow: 0 0 0 1.5px var(--viewer-shade);
 }
 </style>

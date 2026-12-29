@@ -159,7 +159,9 @@ describe('stationAddressLine / entryStationOf', () => {
   })
 
   it('builds the entry snapshot from an E-Control station', () => {
-    expect(entryStationOf({ id: 4189, name: 'Turmöl', address: 'Pachergasse 14', city: 'Steyr' })).toEqual({
+    expect(
+      entryStationOf({ id: 4189, name: 'Turmöl', address: 'Pachergasse 14', city: 'Steyr' }),
+    ).toEqual({
       econtrolId: 4189,
       name: 'Turmöl',
       address: 'Pachergasse 14, Steyr',

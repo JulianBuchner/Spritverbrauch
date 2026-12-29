@@ -7,6 +7,7 @@ import {
   isClosed,
   nearbyAsStation,
   noonHint,
+  priceSteps,
   reportedPrice,
   sortByDisplayPrice,
   stepPoints,
@@ -76,6 +77,37 @@ describe('stepPoints', () => {
   })
 })
 
+describe('priceSteps', () => {
+  const hour = (h: string) => at(`2026-12-10T${h}:00Z`)
+
+  it('has every change once and reaches from `from` to `to`', () => {
+    const changes = [
+      change(1, 1700, '2026-12-10T06:00:00Z', '2026-12-10T07:00:00Z'),
+      change(1, 1690, '2026-12-10T08:00:00Z', '2026-12-10T09:40:00Z'),
+    ]
+    expect(priceSteps(changes, hour('05:00'), hour('10:00'))).toEqual([
+      [hour('05:00'), null],
+      [hour('06:00'), 1700],
+      [hour('08:00'), 1690],
+      [hour('10:00'), 1690],
+    ])
+  })
+
+  it('stops where the price is no longer confirmed (7.3)', () => {
+    const changes = [change(1, 1700, '2026-12-10T04:00:00Z', '2026-12-10T06:30:00Z')]
+    expect(priceSteps(changes, hour('05:00'), hour('10:00'))).toEqual([
+      [hour('05:00'), 1700],
+      [hour('07:30'), null],
+      [hour('10:00'), null],
+    ])
+  })
+
+  it('is empty without a known price in between', () => {
+    const changes = [change(1, 1700, '2026-12-10T01:00:00Z', '2026-12-10T02:00:00Z')]
+    expect(priceSteps(changes, hour('05:00'), hour('10:00'))).toEqual([])
+  })
+})
+
 describe('cheapestDurations', () => {
   it('credits each interval to the station with the lowest known price', () => {
     const map = groupByStation([
@@ -83,7 +115,12 @@ describe('cheapestDurations', () => {
       change(2, 1710, '2026-12-10T06:00:00Z', '2026-12-10T06:40:00Z'),
       change(2, 1690, '2026-12-10T07:00:00Z', '2026-12-10T09:00:00Z'),
     ])
-    const result = cheapestDurations(map, [1, 2], at('2026-12-10T06:00:00Z'), at('2026-12-10T09:00:00Z'))
+    const result = cheapestDurations(
+      map,
+      [1, 2],
+      at('2026-12-10T06:00:00Z'),
+      at('2026-12-10T09:00:00Z'),
+    )
     expect(result.get(1)).toBe(60 * 60_000)
     expect(result.get(2)).toBe(120 * 60_000)
   })
@@ -145,10 +182,34 @@ describe('sortByDisplayPrice', () => {
   it('exact ascending, then lower bounds ascending, then no price', () => {
     const sorted = sortByDisplayPrice([
       s(1, 'A', { kind: 'none' }),
-      s(2, 'B', { kind: 'min', minMilli: 1700, seenAt: '', lastExactMilli: null, lastExactSeenAt: null }),
-      s(3, 'C', { kind: 'exact', priceMilli: 1720, seenAt: '', validFrom: null, previousMilli: null }),
-      s(4, 'D', { kind: 'min', minMilli: 1690, seenAt: '', lastExactMilli: null, lastExactSeenAt: null }),
-      s(5, 'E', { kind: 'exact', priceMilli: 1699, seenAt: '', validFrom: null, previousMilli: null }),
+      s(2, 'B', {
+        kind: 'min',
+        minMilli: 1700,
+        seenAt: '',
+        lastExactMilli: null,
+        lastExactSeenAt: null,
+      }),
+      s(3, 'C', {
+        kind: 'exact',
+        priceMilli: 1720,
+        seenAt: '',
+        validFrom: null,
+        previousMilli: null,
+      }),
+      s(4, 'D', {
+        kind: 'min',
+        minMilli: 1690,
+        seenAt: '',
+        lastExactMilli: null,
+        lastExactSeenAt: null,
+      }),
+      s(5, 'E', {
+        kind: 'exact',
+        priceMilli: 1699,
+        seenAt: '',
+        validFrom: null,
+        previousMilli: null,
+      }),
     ])
     expect(sorted.map((x) => x.id)).toEqual([5, 3, 4, 2, 1])
   })
@@ -235,16 +296,26 @@ describe('nearbyAsStation', () => {
 
   it('an exact live price becomes an exact price seen at fetch time', () => {
     const s = nearbyAsStation({ ...nearby, priceMilli: 1879, minPriceMilli: null }, 'T')
-    expect(s.price).toEqual({ kind: 'exact', priceMilli: 1879, seenAt: 'T', validFrom: null, previousMilli: null })
+    expect(s.price).toEqual({
+      kind: 'exact',
+      priceMilli: 1879,
+      seenAt: 'T',
+      validFrom: null,
+      previousMilli: null,
+    })
     expect('distanceKm' in s).toBe(false)
   })
 
   it('a live lower bound stays a lower bound; nothing stays nothing', () => {
-    expect(nearbyAsStation({ ...nearby, priceMilli: null, minPriceMilli: 1899 }, 'T').price).toMatchObject({
+    expect(
+      nearbyAsStation({ ...nearby, priceMilli: null, minPriceMilli: 1899 }, 'T').price,
+    ).toMatchObject({
       kind: 'min',
       minMilli: 1899,
     })
-    expect(nearbyAsStation({ ...nearby, priceMilli: null, minPriceMilli: null }, 'T').price).toEqual({
+    expect(
+      nearbyAsStation({ ...nearby, priceMilli: null, minPriceMilli: null }, 'T').price,
+    ).toEqual({
       kind: 'none',
     })
   })

@@ -4,16 +4,15 @@ import type { Drivetrain, EnergyType } from './types'
 
 export interface EnergyInfo {
   unit: 'l' | 'kg' | 'kWh'
-  label: string // display label
   econtrolFuel: FuelType | null // E-Control fuelType; null = not offered by E-Control
   inV2Ui: boolean // offered by form and logic in v2
 }
 
 export const ENERGY: Readonly<Record<EnergyType, EnergyInfo>> = {
-  diesel: { unit: 'l', label: 'Diesel', econtrolFuel: 'DIE', inV2Ui: true },
-  petrol: { unit: 'l', label: 'Benzin (Super 95)', econtrolFuel: 'SUP', inV2Ui: true },
-  cng: { unit: 'kg', label: 'CNG', econtrolFuel: 'GAS', inV2Ui: false },
-  electricity: { unit: 'kWh', label: 'Strom', econtrolFuel: null, inV2Ui: false },
+  diesel: { unit: 'l', econtrolFuel: 'DIE', inV2Ui: true },
+  petrol: { unit: 'l', econtrolFuel: 'SUP', inV2Ui: true },
+  cng: { unit: 'kg', econtrolFuel: 'GAS', inV2Ui: false },
+  electricity: { unit: 'kWh', econtrolFuel: null, inV2Ui: false },
 }
 
 export const ENERGY_TYPES: readonly EnergyType[] = ['diesel', 'petrol', 'cng', 'electricity']

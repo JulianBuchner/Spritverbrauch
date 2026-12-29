@@ -3,7 +3,8 @@ docs/reference
 
 node_modules/
 dist/
-dev-dist/
+hub-dev/
+.env
 *.local
 
 # Local Claude Code permissions, per machine

@@ -1,309 +1,252 @@
 <script setup lang="ts">
+/**
+ * What is known about one station (SPEC-v2 9.5, E17), below its name: price with its time, open or
+ * closed, call, way there, "Hier getankt", the prices of the last 30 days, hours, payment, contact.
+ */
 import { computed, ref } from 'vue'
-import { ChevronDown, Fuel, Navigation, Phone, Star } from 'lucide-vue-next'
 import type { PriceChange, StationWithPrice } from '../../../server/shared/api.ts'
-import { formatPriceMilli, formatTimestamp } from '../../domain/format'
-import { isClosed, stepPoints } from '../../domain/priceHistory'
-import { stationAddressLine } from '../../domain/stations'
-import { useAppHistory } from '../../navigation/useAppHistory'
-import { useAppStore } from '../../store/app'
-import { strings } from '../../strings'
-import EChart from '../charts/EChart.vue'
-import { baseTooltip, priceAxis, timeAxis, useChartColors } from '../charts/chartTheme'
+import LineChart from '@/components/charts/LineChart.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import { isClosed, priceSteps } from '@/domain/priceHistory'
+import { stationAddressLine } from '@/domain/stations'
+import { t, type MessageKey } from '@/i18n'
+import { price as exactPrice, pricePerLiter, timestamp } from '@/lib/format'
+import { useAppStore } from '@/stores/app'
 import PriceValue from './PriceValue.vue'
 
-// Details of one station (SPEC-v2 9.5, E17): price or lower bound with its
-// time, open/closed, opening hours, payment, infos, contact, actions and the
-// price history of the last 30 days.
 const props = defineProps<{
   station: StationWithPrice
   now: number
   changes: readonly PriceChange[]
   historyFrom: number
+  /** Asked for just now, not stored. */
   live?: boolean
 }>()
 
-const history = useAppHistory()
-const colors = useChartColors()
-const hoursOpen = ref(false)
-
 const store = useAppStore()
-// Favourite stations are only highlighted in the lists (Julian, 10.12.2026).
-const favorite = computed(() => store.favoriteStationIds.has(props.station.id))
+const isFavorite = computed(() => store.favoriteStationIds.has(props.station.id))
 const address = computed(() => stationAddressLine(props.station.address, props.station.city))
+const isOpenKnown = computed(() => props.station.open !== null && props.station.openSeenAt !== null)
 const closed = computed(() => isClosed(props.station, props.now))
-const openKnown = computed(() => props.station.open !== null && props.station.openSeenAt !== null)
 const details = computed(() => props.station.details)
 
-const priceTime = computed(() => {
-  const price = props.station.price
-  return price.kind === 'none' ? null : formatTimestamp(price.seenAt)
+const seenAt = computed(() => {
+  const { price } = props.station
+  return price.kind === 'none' ? null : t('prices.asOf', { when: timestamp(price.seenAt) })
 })
-
 const lastExact = computed(() => {
-  const price = props.station.price
+  const { price } = props.station
   if (price.kind !== 'min' || price.lastExactMilli === null || !price.lastExactSeenAt) return null
-  return strings.lastExact(formatPriceMilli(price.lastExactMilli), formatTimestamp(price.lastExactSeenAt))
+  return t('prices.lastExact', {
+    price: exactPrice(price.lastExactMilli),
+    when: timestamp(price.lastExactSeenAt),
+  })
 })
 
+const steps = computed(() => priceSteps(props.changes, props.historyFrom, props.now))
+
+const hoursOpen = ref(false)
 const hours = computed(() =>
   [...(details.value?.openingHours ?? [])]
     .sort((a, b) => a.order - b.order)
-    .map((h) => ({ label: h.day === 'FE' ? strings.holiday : h.label, from: h.from, to: h.to })),
+    .map(({ day, label, from, to }) => ({
+      label: day === 'FE' ? t('station.holiday') : label,
+      time: `${from}–${to}`,
+    })),
 )
 
+const named = (flags: [unknown, MessageKey][]) =>
+  flags.filter(([is]) => is).map(([, key]) => t(key))
 const payments = computed(() => {
   const methods = details.value?.paymentMethods
-  if (!methods) return { chips: [] as string[], others: null as string | null }
-  const chips: string[] = []
-  if (methods.cash) chips.push(strings.paymentCash)
-  if (methods.debitCard) chips.push(strings.paymentDebit)
-  if (methods.creditCard) chips.push(strings.paymentCredit)
-  return { chips, others: methods.others ?? null }
+  return [
+    ...named([
+      [methods?.cash, 'station.cash'],
+      [methods?.debitCard, 'station.debit'],
+      [methods?.creditCard, 'station.credit'],
+    ]),
+    ...(methods?.others ? [methods.others] : []),
+  ]
 })
-
 const infos = computed(() => {
   const offer = details.value?.offerInformation
-  const list: string[] = []
-  if (offer?.service) list.push(strings.infoService)
-  if (offer?.selfService) list.push(strings.infoSelfService)
-  if (offer?.unattended) list.push(strings.infoUnattended)
-  return list
+  return named([
+    [offer?.service, 'station.service'],
+    [offer?.selfService, 'station.selfService'],
+    [offer?.unattended, 'station.unattended'],
+  ])
 })
 
 const contact = computed(() => details.value?.contact ?? null)
-const telHref = computed(() => {
-  const tel = contact.value?.telephone
-  return tel ? `tel:${tel.replace(/[^\d+]/g, '')}` : null
+const phoneLink = computed(() => {
+  const phone = contact.value?.telephone
+  return phone ? `tel:${phone.replace(/[^\d+]/g, '')}` : null
 })
-const routeHref = computed(
-  () => `https://www.google.com/maps/dir/?api=1&destination=${props.station.lat},${props.station.lon}`,
+/** Only a web address becomes a link, the text comes from another service. Many lack the `https://`. */
+const website = computed(() => {
+  const url = contact.value?.website?.trim() ?? ''
+  if (/^https?:\/\//i.test(url)) return url
+  return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(url) ? `https://${url}` : null
+})
+const wayThere = computed(
+  () =>
+    `https://www.google.com/maps/dir/?api=1&destination=${props.station.lat},${props.station.lon}`,
 )
-
-const points = computed(() => stepPoints(props.changes, props.historyFrom, props.now))
-const known = computed(() => points.value.map((p) => p[1]).filter((v): v is number => v !== null))
-const chartOption = computed(() => ({
-  animation: false,
-  grid: { left: 44, right: 8, top: 8, bottom: 22 },
-  tooltip: {
-    ...baseTooltip(colors.value),
-    valueFormatter: (value: unknown) => (typeof value === 'number' ? formatPriceMilli(value) : '–'),
-  },
-  xAxis: timeAxis(colors.value, props.historyFrom, props.now, 'date'),
-  yAxis: priceAxis(colors.value, known.value, 4),
-  series: [
-    {
-      type: 'line',
-      name: props.station.name,
-      data: points.value,
-      showSymbol: false,
-      connectNulls: false,
-      lineStyle: { color: colors.value.accent, width: 2 },
-      itemStyle: { color: colors.value.accent },
-    },
-  ],
-}))
-const chartSummary = computed(() =>
-  known.value.length === 0
-    ? ''
-    : strings.history30Summary(
-        props.station.name,
-        formatPriceMilli(Math.min(...known.value)),
-        formatPriceMilli(Math.max(...known.value)),
-      ),
-)
-
-function fueledHere() {
-  void history.openPage(`/entry/new?station=${props.station.id}`)
-}
 </script>
 
 <template>
-  <div class="details">
-    <header class="d-head">
-      <div class="d-title">
-        <h2 class="d-name">{{ station.name }}</h2>
-        <p v-if="address" class="muted">{{ address }}</p>
-      </div>
-      <div class="d-head-side">
-        <span v-if="openKnown" class="badge" :class="closed ? 'badge-muted' : 'badge-good'">
-          {{ closed ? strings.closed : strings.open }}
-        </span>
-        <button
-          type="button"
-          class="icon-btn fav-toggle"
-          :class="{ on: favorite }"
-          :aria-pressed="favorite"
-          :aria-label="favorite ? strings.favoriteRemove : strings.favoriteAdd"
-          :title="favorite ? strings.favoriteRemove : strings.favoriteAdd"
-          @click="store.toggleFavoriteStation(station.id)"
-        >
-          <Star :size="20" :fill="favorite ? 'currentColor' : 'none'" />
-        </button>
-      </div>
-    </header>
-
-    <div class="d-price">
-      <PriceValue :price="station.price" large :accent="station.price.kind === 'exact'" />
-      <span v-if="live" class="badge badge-muted">{{ strings.liveBadge }}</span>
-      <span v-if="priceTime" class="hint">{{ strings.detailsAsOf(priceTime) }}</span>
-      <span v-if="lastExact" class="hint">{{ lastExact }}</span>
-    </div>
-
-    <div class="d-actions">
-      <a v-if="telHref" class="btn" :href="telHref"><Phone :size="16" />{{ strings.call }}</a>
-      <a class="btn" :href="routeHref" target="_blank" rel="noopener"><Navigation :size="16" />{{ strings.routeTo }}</a>
-      <button type="button" class="btn btn-primary" @click="fueledHere"><Fuel :size="16" />{{ strings.fueledHere }}</button>
-    </div>
-
-    <section v-if="known.length > 0" class="d-section">
-      <h3 class="d-sub">{{ strings.history30 }}</h3>
-      <EChart :option="chartOption" :summary="chartSummary" :height="140" />
-    </section>
-
-    <section v-if="hours.length > 0" class="d-section">
-      <button type="button" class="d-toggle" :aria-expanded="hoursOpen" @click="hoursOpen = !hoursOpen">
-        <span class="d-sub">{{ strings.openingHours }}</span>
-        <ChevronDown :size="16" :class="{ open: hoursOpen }" class="chevron" />
-      </button>
-      <dl v-if="hoursOpen" class="hours">
-        <div v-for="h in hours" :key="h.label" class="hours-row">
-          <dt>{{ h.label }}</dt>
-          <dd class="mono">{{ h.from }}–{{ h.to }}</dd>
-        </div>
-      </dl>
-    </section>
-
-    <section v-if="payments.chips.length > 0 || payments.others" class="d-section">
-      <h3 class="d-sub">{{ strings.payment }}</h3>
-      <div class="d-chips">
-        <span v-for="chip in payments.chips" :key="chip" class="chip chip-static">{{ chip }}</span>
-      </div>
-      <p v-if="payments.others" class="hint">{{ payments.others }}</p>
-    </section>
-
-    <section v-if="infos.length > 0" class="d-section">
-      <h3 class="d-sub">{{ strings.infos }}</h3>
-      <p>{{ infos.join(' · ') }}</p>
-    </section>
-
-    <section v-if="contact && (contact.telephone || contact.mail || contact.website)" class="d-section">
-      <h3 class="d-sub">{{ strings.contact }}</h3>
-      <p v-if="contact.telephone"><a :href="telHref ?? undefined">{{ contact.telephone }}</a></p>
-      <p v-if="contact.mail"><a :href="`mailto:${contact.mail}`">{{ contact.mail }}</a></p>
-      <p v-if="contact.website" class="d-web">
-        <a :href="contact.website" target="_blank" rel="noopener">{{ contact.website }}</a>
-      </p>
-    </section>
+  <div class="row-between top">
+    <p class="muted small">{{ address }}</p>
+    <button
+      type="button"
+      class="btn btn-icon btn-ghost favorite"
+      :class="{ 'is-on': isFavorite }"
+      :aria-pressed="isFavorite"
+      :aria-label="t(isFavorite ? 'station.favoriteRemove' : 'station.favoriteAdd')"
+      :title="t(isFavorite ? 'station.favoriteRemove' : 'station.favoriteAdd')"
+      @click="store.toggleFavoriteStation(station.id)"
+    >
+      <AppIcon :name="isFavorite ? 'star-filled' : 'star'" />
+    </button>
   </div>
+
+  <div>
+    <div class="row">
+      <PriceValue :price="station.price" large />
+      <span v-if="isOpenKnown" class="badge" :class="{ 'is-open': !closed }">
+        {{ t(closed ? 'station.closed' : 'station.open') }}
+      </span>
+      <span v-if="live" class="badge">{{ t('station.live') }}</span>
+    </div>
+    <p v-if="seenAt" class="muted xsmall">{{ seenAt }}</p>
+    <p v-if="lastExact" class="muted xsmall">{{ lastExact }}</p>
+  </div>
+
+  <div class="actions">
+    <RouterLink class="btn btn-primary" :to="`/entry/new?station=${station.id}`">
+      <AppIcon name="fuel" />
+      {{ t('station.fueledHere') }}
+    </RouterLink>
+    <a class="btn" :href="wayThere" target="_blank" rel="noopener">
+      <AppIcon name="route" />
+      {{ t('station.directions') }}
+    </a>
+    <a v-if="phoneLink" class="btn" :href="phoneLink">
+      <AppIcon name="phone" />
+      {{ t('station.call') }}
+    </a>
+  </div>
+
+  <section v-if="steps.length" class="stack-sm">
+    <h3 class="label">{{ t('station.history') }}</h3>
+    <LineChart
+      steps
+      :title="t('station.history')"
+      :lines="[{ name: station.name, points: steps }]"
+      :height="150"
+      :format="pricePerLiter"
+      :axis-format="exactPrice"
+      :time-name="(time) => timestamp(new Date(time).toISOString())"
+      :from-zero="false"
+      :room="10"
+    />
+  </section>
+
+  <section v-if="hours.length">
+    <button
+      type="button"
+      class="row-between fold"
+      :aria-expanded="hoursOpen"
+      @click="hoursOpen = !hoursOpen"
+    >
+      <span class="label">{{ t('station.hours') }}</span>
+      <AppIcon :name="hoursOpen ? 'chevron-up' : 'chevron-down'" :size="18" />
+    </button>
+    <dl v-if="hoursOpen" class="small">
+      <div v-for="{ label, time } in hours" :key="label" class="row-between">
+        <dt class="muted">{{ label }}</dt>
+        <dd class="tabular">{{ time }}</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section v-if="payments.length" class="stack-sm">
+    <h3 class="label">{{ t('station.payment') }}</h3>
+    <p class="small">{{ payments.join(' · ') }}</p>
+  </section>
+
+  <section v-if="infos.length" class="stack-sm">
+    <h3 class="label">{{ t('station.infos') }}</h3>
+    <p class="small">{{ infos.join(' · ') }}</p>
+  </section>
+
+  <section v-if="contact && (phoneLink || contact.mail || contact.website)" class="stack-sm">
+    <h3 class="label">{{ t('station.contact') }}</h3>
+    <p v-if="phoneLink" class="small">
+      <a :href="phoneLink">{{ contact.telephone }}</a>
+    </p>
+    <p v-if="contact.mail" class="small contact">
+      <a :href="`mailto:${contact.mail}`">{{ contact.mail }}</a>
+    </p>
+    <p v-if="contact.website" class="small contact">
+      <a v-if="website" :href="website" target="_blank" rel="noopener">
+        {{ contact.website }}
+      </a>
+      <template v-else>{{ contact.website }}</template>
+    </p>
+  </section>
 </template>
 
 <style scoped>
-.details {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+/* The star, not its touch area, ends with the text. */
+.top {
+  margin: -14px -12px -14px 0;
 }
 
-.d-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.d-title {
-  min-width: 0;
-}
-
-.d-head-side {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+.favorite {
   flex: none;
-  margin: -8px -10px 0 0;
+  color: var(--muted);
 }
 
-.fav-toggle {
-  color: var(--ink-3);
+.favorite.is-on {
+  background: none;
+  color: var(--accent-ink);
 }
 
-.fav-toggle.on {
-  color: var(--favorite);
+.is-open {
+  background: var(--success-soft);
+  color: var(--success-ink);
 }
 
-.d-name {
-  font-size: 19px;
-  overflow-wrap: anywhere;
+.actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
 }
 
-.d-price {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
+.actions > :first-child,
+.actions > :last-child:nth-child(even) {
+  grid-column: 1 / -1;
 }
 
-.d-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.actions > :last-child:nth-child(3) {
+  grid-column: auto;
 }
 
-.d-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--row-border);
-}
-
-.d-sub {
-  font-family: var(--font-text);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-2);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.d-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
+.fold {
+  width: 100%;
+  min-height: var(--touch);
+  margin: -12px 0;
   padding: 0;
   border: 0;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
+  background: none;
 }
 
-.chevron.open {
-  transform: rotate(180deg);
+.fold + dl {
+  margin-top: 12px;
 }
 
-.hours {
-  margin: 0;
-}
-
-.hours-row {
-  display: flex;
-  justify-content: space-between;
-  padding: 3px 0;
-}
-
-.hours-row dd {
-  margin: 0;
-}
-
-.d-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.d-web {
+.contact {
   overflow-wrap: anywhere;
 }
 </style>

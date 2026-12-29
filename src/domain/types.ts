@@ -46,7 +46,6 @@ export interface Entry {
 }
 
 export interface Settings {
-  themeMode: 'light' | 'dark' | 'system'
   lastExportedAt?: string // ISO-8601, absent until the first export
   /**
    * E-Control ids of the stations Julian marked as favourites; they are only
@@ -54,9 +53,11 @@ export interface Settings {
    */
   favoriteStationIds?: number[]
   /**
-   * Own accent colour '#rrggbb' in lower case (not part of SPEC-v2, Julian
-   * 25.12.2026). Absent = the standard of src/styles/tokens.css.
+   * Only in documents from before 2026-12-29: the theme now belongs to the device and the accent
+   * colour to the person (src/stores/settings.ts). src/data/oldSettings.ts takes them over once,
+   * backups no longer contain them.
    */
+  themeMode?: 'light' | 'dark' | 'system'
   accentColor?: string
 }
 
@@ -72,7 +73,7 @@ export function createEmptyDatabase(): Database {
   return {
     version: 2,
     exportedAt: new Date().toISOString(),
-    settings: { themeMode: 'system' },
+    settings: {},
     cars: [],
     entries: [],
   }

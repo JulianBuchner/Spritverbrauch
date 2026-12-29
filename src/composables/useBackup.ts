@@ -1,43 +1,30 @@
-// Export and import orchestration, shared by the drawer, the settings view,
-// and the no-cars empty state. The dialog state is module-level so every
-// entry point drives the same dialogs, which are rendered once in
-// BackupDialogs.vue.
-import { reactive } from 'vue'
-import type { Database } from '../domain/types'
-import { exportBackup } from '../domain/exporter'
-import { importBackup } from '../domain/importer'
-import { todayLocalDate } from '../domain/format'
-import { useAppStore } from '../store/app'
-import { strings } from '../strings'
+/**
+ * Export and import of all data as a file. The state is shared, because the settings and the empty
+ * overview start the import and ImportSheets.vue shows it.
+ */
+import { shallowReactive } from 'vue'
+import { exportBackup } from '@/domain/exporter'
+import { todayLocalDate } from '@/domain/format'
+import { importBackup, ImportError, type ImportResult } from '@/domain/importer'
+import { t, tn } from '@/i18n'
+import { openCarPage } from '@/navigation/appHistory'
+import { useAppStore } from '@/stores/app'
+import { useUiStore } from '@/stores/ui'
 
-interface PendingImport {
-  database: Database
-  formatLabel: string
-  cars: number
-  entries: number
-  excluded: number
-}
-
-interface ImportResultInfo {
-  cars: number
-  entries: number
-  excluded: number
-}
-
-const state = reactive({
-  pending: null as PendingImport | null,
-  result: null as ImportResultInfo | null,
-  error: null as string | null,
+const state = shallowReactive({
+  /** Read and valid, waits for the confirmation: nothing is replaced before. */
+  pending: null as ImportResult | null,
+  /** Why a file cannot be imported. A function, so that it follows the language. */
+  error: null as (() => string) | null,
 })
 
-// Creates the backup file and hands it to the Web Share API where available
-// (Android PWA), otherwise triggers a plain download. Must be called from a
-// user gesture — navigator.share requires transient activation.
+/** Must be called from a click: the share sheet of Android needs one. */
 async function startExport(): Promise<void> {
   const store = useAppStore()
   const json = JSON.stringify(exportBackup(store.database), null, 2)
-  const filename = `spritverbrauch-backup-${todayLocalDate()}.json`
-  const file = new File([json], filename, { type: 'application/json' })
+  const file = new File([json], `spritverbrauch-backup-${todayLocalDate()}.json`, {
+    type: 'application/json',
+  })
   if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file] })
@@ -61,7 +48,7 @@ function downloadFile(file: File): void {
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
-  // Revoke only after the download has had time to start.
+  // Only after the download has had time to start.
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
@@ -71,60 +58,49 @@ function startImport(): void {
   input.accept = '.json,application/json'
   input.addEventListener('change', () => {
     const file = input.files?.[0]
-    if (file) void readImportFile(file)
+    if (file) void readFile(file)
   })
   input.click()
 }
 
-// Parsing failures only set the error message — the current data stays
-// untouched until the user confirms the pending import.
-async function readImportFile(file: File): Promise<void> {
+async function readFile(file: File): Promise<void> {
   let raw: unknown
   try {
     raw = JSON.parse(await file.text())
   } catch {
-    state.error = strings.importReadError
+    state.error = () => t('importError.unreadable')
     return
   }
   try {
-    const { database, stats } = importBackup(raw)
-    state.pending = {
-      database,
-      formatLabel: hasVersionField(raw)
-        ? strings.importFormatOwn
-        : strings.importFormatReference,
-      ...stats,
-    }
+    state.pending = importBackup(raw)
   } catch (error) {
-    state.error = error instanceof Error ? error.message : strings.importUnknownError
+    state.error = () =>
+      error instanceof ImportError
+        ? t(`importError.${error.code}`, { number: error.number ?? '' })
+        : t('error.unknown')
   }
-}
-
-// Same format detection the importer uses (SPEC 6.2), only for the label.
-function hasVersionField(raw: unknown): boolean {
-  return typeof raw === 'object' && raw !== null && 'version' in raw
 }
 
 function confirmImport(): void {
   if (!state.pending) return
-  const { database, cars, entries, excluded } = state.pending
-  useAppStore().replaceDatabase(database)
+  const store = useAppStore()
+  const { database, stats } = state.pending
+  store.replaceDatabase(database)
   state.pending = null
-  state.result = { cars, entries, excluded }
-}
-
-function cancelImport(): void {
-  state.pending = null
-}
-
-function dismissResult(): void {
-  state.result = null
-}
-
-function dismissError(): void {
-  state.error = null
+  const texts = [t('import.done', { entries: tn('log.entries', stats.entries) })]
+  if (stats.excluded) texts.push(tn('import.excluded', stats.excluded))
+  useUiStore().toast(texts.join('. '), {
+    kind: 'success',
+    timeoutMs: 8000,
+    action: {
+      label: t('import.view'),
+      onClick: () => {
+        if (store.defaultCarId) void openCarPage(store.defaultCarId, '/log')
+      },
+    },
+  })
 }
 
 export function useBackup() {
-  return { state, startExport, startImport, confirmImport, cancelImport, dismissResult, dismissError }
+  return { state, startExport, startImport, confirmImport }
 }

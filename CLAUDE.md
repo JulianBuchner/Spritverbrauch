@@ -12,8 +12,10 @@ Instructions for Claude Code in this repository.
 3. If the task contradicts the spec: **ask**, do not decide yourself.
 4. If something is missing from the spec: **ask**, do not invent. A plausible assumption that is
    documented nowhere is the most expensive mistake in this project.
-5. The design canvas linked in SPEC-v2 shows direction and layout; where it differs from the
-   spec, the spec wins.
+5. The interface follows the shared design of Julian's apps since 2026-12-29: rules in
+   `~/dev/App-Design/DESIGN.md`, use the skill `app-design` before any UI change. The spec says what a
+   page shows and how it is calculated, `DESIGN.md` how it looks. The design canvas linked in SPEC-v2
+   is history.
 
 ## The project in one sentence
 
@@ -46,8 +48,19 @@ obvious.
   uses Node modules.
 - `server/` uses only Node built-ins (`node:http`, `node:sqlite`, `fetch`) and only erasable
   TypeScript (no `enum`, `namespace`, parameter properties); relative imports with `.ts`.
-- The Pinia store is a thin shell: it holds the loaded `Database`, calls domain functions and
-  persists. No calculation logic in the store.
+- The Pinia store `src/stores/app.ts` is a thin shell: it holds the loaded `Database`, calls domain
+  functions and persists. No calculation logic in the store.
+- **Shared files stay as they are.** `app-design.json` names the parts from `App-Design` (`src/frames/`,
+  `src/components/ui/`, `charts/`, `filter/`, `shell/`, `src/lib/accent.ts` …) and the exceptions. A
+  change starts in `App-Design`; `skill/scripts/sync.ts` there compares and updates. Own to this app:
+  `src/domain/`, `src/data/`, `src/navigation/`, `src/views/`, `src/components/{entry,prices,cars,stats}/`,
+  `src/lib/format.ts`, `src/stores/{app,prices}.ts`.
+- **Navigation:** plain links. `src/navigation/appHistory.ts` replaces `router.push` and keeps the
+  history as the rules in `rules.ts` want it. Never call `router.go` or `router.back` in a page; after
+  saving the form uses `leaveForm`.
+- `src/data/storageSpace.ts` names the browser storage by the path of the app. `/Spritverbrauch/` must
+  stay `spritverbrauch`, and the dev tile must never share it: both run on the origin of the hub.
+- `server/` imports nothing outside of `server/` except types: the deploy ships only that folder.
 - Money is **always** integer cents. Fuel prices per unit are integer tenths of a cent
   (`priceMilli`). Never a float for money, not even in an intermediate variable; E-Control's
   float `amount` is converted exactly once at the boundary.
@@ -55,23 +68,22 @@ obvious.
   depends on another one.
 - Missing or non-computable values are `null` and shown as `–`. Never `Infinity`, `NaN` or `0`
   as a substitute.
-- Colours only in `src/styles/tokens.css`; no hex values in components (exceptions: PWA
-  manifest and the initial `theme-color` meta tag).
+- No colour values in components (exceptions: PWA manifest and the initial `theme-color` meta tag).
 
 ## Commands
 
 ```
-npm run dev        Vite dev server
-npm run server     backend (docstore + price API + poller), env: PORT, DB_PATH, POLLER
-npm run poll:once  one poller run against DB_PATH (added in Subtask 1)
-npm run dev:all    backend + Vite for testing on the M3 (added in Subtask 8)
-npm run dev:poll   one poller run against the dev DB (added in Subtask 8)
-npm run build      production build
-npm run preview    production build locally
-npm run lint       ESLint
-npm run typecheck  vue-tsc --noEmit
-npm run test       Vitest once
-npm run test:watch Vitest watch mode
+npm run dev        API on 5200 and Vite on 5201 (settings in .env, see .env.example)
+npm run dev:server only the API with the dev data, also behind the hub's dev tile
+npm run dev:poll   one poller run against the dev DB
+npm run server     backend as in production, env: HOST, PORT, DB_PATH, POLLER
+npm run build      production build with service worker (scripts/build.config.ts)
+npm run preview    the built app on 5201, needs dev:server
+npm run favicon    public/favicon.svg after a change of the mark or the accent
+npm run icons      pictures of the installed app, needs Chromium
+npm run lint | typecheck | test | test:watch | format
+scripts/build-hub-dev.sh       builds the hub tile "Spritverbrauch (Dev)"
+scripts/dev-db-from-backup.sh  dev DB from last night's backup (stop the API first)
 ```
 
 ## Development on the M3 (home server) — production safety
@@ -82,15 +94,15 @@ Development happens on the M3, next to the production deployment of this app.
   `/srv/data/Spritverbrauch/spritverbrauch.db`, backend on `127.0.0.1:3200`.
 - **Never** write to `/srv`, never restart or reconfigure production units, never deploy,
   unless Julian explicitly says so in this session.
-- Dev uses its own ports (never 3200) and its own database under `data/` (git-ignored). The
-  production DB is only ever **read**, to make a writable dev copy via SQLite online backup
-  (`VACUUM INTO`), never `cp` (WAL).
-- Dev settings live in `.env.local` (`DEV_*` variables, see SPEC-v2 Subtask 8); Vite reads them
-  via `loadEnv`, the backend gets them from `scripts/dev-all.mjs`, it never reads `.env` files.
-- The poller is `off` by default; in dev only `npm run poll:once` or `POLLER=on` deliberately.
+- Dev uses its own ports (never 3200) and its own database in `~/dev-data/Spritverbrauch`. Fresh data
+  come from the nightly backup (`scripts/dev-db-from-backup.sh`), never from the production DB itself.
+- Dev settings live in `.env` (git-ignored). `scripts/dev-server.ts` refuses production ports and
+  paths below `/srv` and keeps the poller off; `server/` itself never reads `.env` files.
+- In dev only `npm run dev:poll` asks E-Control, never a load test or a loop.
   Keep at least 10 minutes between two runs (the fixed run times in SPEC-v2 §8.2 do).
-- The M3 has no screen: for browser checks use Playwright (headless Chromium) as a
-  devDependency.
+- The M3 has no screen: for browser checks use Playwright (headless Chromium). It stays a
+  devDependency, the checks of the other apps use this copy too. Check the built app as well
+  (`npm run build`, `npm run preview`): a fault in the chunks shows only there.
 
 ## Finishing a subtask
 
@@ -108,9 +120,9 @@ the next subtask, unless he said to go straight through.
 
 ## What you must not touch
 
-- `SPEC.md` and `SPEC-v2.md` — only the human changes them
+- `SPEC.md` and `SPEC-v2.md` — only with Julian's OK for that change
 - `docs/reference/` — reference material, read-only (may not exist on this machine)
-- `src/domain/__fixtures__/` — real user data, never modify or "correct" it, even if values
+- `src/domain/__fixtures__/` and `test/fixtures/` — real data, never modify or "correct" it, even if values
   look implausible. The broken entries in it are intentional test subjects.
 - Areas outside the current subtask. If you see a bug there: report it, do not fix it on the side.
 
@@ -121,18 +133,20 @@ the next subtask, unless he said to go straight through.
 
 ## Language
 
-Code, file names, comments and commit messages in English. All user-visible texts in German,
-collected in `src/strings.ts` (no i18n framework). Error messages from `src/domain/` stay there.
+Code, file names, comments and commit messages in English. All user-visible texts in German and
+English in `src/i18n/de.ts` and `en.ts` with the same keys (no i18n framework). `src/domain/` has no
+texts: errors are codes (`ImportError`), formats take the language as a parameter, German as in
+Austria ("Jänner") is the standard.
 
 ## Tests
 
 `src/domain/`, `server/shared/` and the pure parts of `server/` are tested; v1 expected values come from
 `SPEC.md` §12 and the real fixture `src/domain/__fixtures__/backup-reference.json` (after the
-v1 → v2 migration they must be identical). E-Control responses are fixtures in
-`server/__fixtures__/`; tests never hit the network.
+v1 → v2 migration they must be identical). Tests of the server are in `test/`, so the deploy does not
+ship them; E-Control responses are fixtures in `test/fixtures/`. Tests never hit the network.
 
 Do **not** write tests that merely mirror your own implementation. Expected values in the specs
 are determined independently — if your result differs, the implementation is wrong, not the
 expected value. Never adjust an expected value to your result; report the difference instead.
 
-UI is checked in the browser (SPEC-v2 Subtask 7), not with automated UI tests.
+UI is checked in the browser, not with automated UI tests.

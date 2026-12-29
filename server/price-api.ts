@@ -183,6 +183,16 @@ export async function handlePriceApi(
     if (method === 'PUT') {
       const body = await readJson(req, res)
       if (body === undefined) return true
+      // "Rückgängig" after a removal: only the entry of the list, never a new query point.
+      if (isObj(body) && body.restore === true) {
+        addRouteStation(db, id, now())
+        const out: PutRouteStationResponse = {
+          routeStation: getRouteStation(db, id)!,
+          createdQueryPoint: null,
+        }
+        sendJson(res, 200, out)
+        return true
+      }
       if (!isObj(body) || !validLabel(body.name)) return fail(res, 400, 'invalid_name')
       if (!isLatitude(body.lat) || !isLongitude(body.lon)) {
         return fail(res, 400, 'invalid_coords')

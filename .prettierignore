@@ -1,4 +1,13 @@
 dist/
-dev-dist/
+hub-dev/
 node_modules/
+data/
 package-lock.json
+# Real data, never changed (CLAUDE.md)
+src/domain/__fixtures__/
+test/fixtures/*.json
+# The specifications keep the tables Julian wrote
+SPEC.md
+SPEC-v2.md
+docs/
+prompts/

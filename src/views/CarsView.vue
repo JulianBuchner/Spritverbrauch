@@ -1,224 +1,240 @@
 <script setup lang="ts">
+/**
+ * Cars (SPEC-v2 9.7): one topic, so a table without a box, on phones a list. The name opens the log of
+ * the car. Archived ones are folded away.
+ */
 import { computed, ref } from 'vue'
-import { Archive, Car as CarIcon, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-vue-next'
-import { ENERGY } from '../domain/energy'
-import type { Car } from '../domain/types'
-import { useAppStore } from '../store/app'
-import { useAppHistory } from '../navigation/useAppHistory'
-import { DESKTOP, useMedia } from '../composables/useMedia'
-import { strings } from '../strings'
-import PageLayout from '../components/shell/PageLayout.vue'
-import CarDialog from '../components/CarDialog.vue'
-import UiDialog from '../components/ui/UiDialog.vue'
+import CarSheet from '@/components/cars/CarSheet.vue'
+import PageAction from '@/components/shell/PageAction.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import ConfirmSheet from '@/components/ui/ConfirmSheet.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import { useIsTablet } from '@/composables/useMediaQuery'
+import { carAverages, carSums } from '@/domain/stats'
+import type { Car } from '@/domain/types'
+import { t, tn } from '@/i18n'
+import { formatNumber } from '@/i18n/format'
+import { km, lPer100, money } from '@/lib/format'
+import { openCarPage } from '@/navigation/appHistory'
+import { useAppStore } from '@/stores/app'
 
-// Cars (SPEC-v2 9.7): list as v1, plus a collapsed "Archiviert" section.
-// Tapping an archived car opens its log (SPEC-v2 9.0).
 const store = useAppStore()
-const history = useAppHistory()
-const desktop = useMedia(DESKTOP)
+const isTablet = useIsTablet()
 
-const activeCars = computed(() => store.carsByPosition.filter((car) => !car.archived))
-const archivedCars = computed(() => store.carsByPosition.filter((car) => car.archived))
+const rows = computed(() =>
+  store.carsByPosition.map((car) => {
+    const entries = store.database.entries.filter((entry) => entry.carId === car.id)
+    return {
+      car,
+      count: entries.length,
+      sums: carSums(entries),
+      average: carAverages(entries).litersPer100Km,
+    }
+  }),
+)
+const active = computed(() => rows.value.filter(({ car }) => !car.archived))
+const archived = computed(() => rows.value.filter(({ car }) => car.archived))
 const archiveOpen = ref(false)
+const shown = computed(() => [...active.value, ...(archiveOpen.value ? archived.value : [])])
 
-const dialogOpen = history.overlayModel('car-dialog')
-const editedCar = ref<Car | null>(null)
-const deleteOpen = history.overlayModel('delete-car')
-const carToDelete = ref<Car | null>(null)
-
-function summary(car: Car): string {
-  return strings.carSummary(
-    strings.drivetrainLabel[car.drivetrain],
-    ENERGY[car.energyTypes[0]].label,
-    store.entryCountOfCar(car.id),
-  )
+const open = ref(false)
+const edited = ref<Car | null>(null)
+function edit(car: Car | null) {
+  edited.value = car
+  open.value = true
 }
 
-function openCreate() {
-  editedCar.value = null
-  dialogOpen.value = true
+/** A car with entries is asked for first, its entries are easily years of work. */
+const toDelete = ref<Car | null>(null)
+function remove(car: Car) {
+  if (store.entryCountOfCar(car.id) > 0) toDelete.value = car
+  else store.deleteCar(car.id)
 }
-
-function openEdit(car: Car) {
-  editedCar.value = car
-  dialogOpen.value = true
-}
-
-function askDelete(car: Car) {
-  carToDelete.value = car
-  deleteOpen.value = true
-}
-
 function confirmDelete() {
-  if (carToDelete.value) store.deleteCar(carToDelete.value.id)
-  deleteOpen.value = false
-}
-
-function openArchivedLog(car: Car) {
-  void history.openCarPage(car.id, '/log')
+  if (toDelete.value) store.deleteCar(toDelete.value.id)
+  toDelete.value = null
 }
 </script>
 
 <template>
-  <PageLayout :title="strings.carsTitle">
-    <template #actions>
-      <button v-if="desktop" type="button" class="btn" @click="openCreate">
-        <Plus :size="16" />{{ strings.addCar }}
+  <div class="page page-table">
+    <PageHeader :title="t('nav.cars')">
+      <template #actions>
+        <PageAction :action="{ label: 'cars.new', icon: 'plus', run: () => edit(null) }" />
+      </template>
+    </PageHeader>
+
+    <EmptyState v-if="!rows.length" icon="car" :title="t('cars.none')" :text="t('cars.noneText')">
+      <button type="button" class="btn btn-primary" @click="edit(null)">
+        {{ t('cars.new') }}
       </button>
-      <button v-else type="button" class="icon-btn" :aria-label="strings.addCar" @click="openCreate">
-        <Plus :size="22" />
-      </button>
-    </template>
+    </EmptyState>
 
-    <div class="page-body cars">
-      <p v-if="store.carsByPosition.length === 0" class="card hint">{{ strings.noCarsYet }}</p>
-
-      <div v-if="activeCars.length > 0" class="card rows car-list">
-        <div v-for="car in activeCars" :key="car.id" class="car-row">
-          <span class="car-avatar"><CarIcon :size="20" /></span>
-          <span class="car-text">
-            <span class="car-name">
-              {{ car.name }}
-              <span v-if="car.isDefault" class="badge">{{ strings.defaultChip }}</span>
-            </span>
-            <span class="hint">{{ summary(car) }}</span>
-          </span>
-          <button type="button" class="icon-btn" :aria-label="`${strings.edit}: ${car.name}`" @click="openEdit(car)">
-            <Pencil :size="18" />
-          </button>
-          <button type="button" class="icon-btn" :aria-label="`${strings.delete}: ${car.name}`" @click="askDelete(car)">
-            <Trash2 :size="18" />
-          </button>
-        </div>
-      </div>
-
-      <section v-if="archivedCars.length > 0" class="card archive">
-        <button type="button" class="archive-toggle" :aria-expanded="archiveOpen" @click="archiveOpen = !archiveOpen">
-          <Archive :size="18" />
-          <span>{{ strings.archivedSection(archivedCars.length) }}</span>
-          <ChevronDown :size="18" class="chevron" :class="{ open: archiveOpen }" />
-        </button>
-        <div v-if="archiveOpen" class="rows">
-          <div v-for="car in archivedCars" :key="car.id" class="car-row">
-            <button type="button" class="car-open" :aria-label="`${strings.openLog}: ${car.name}`" @click="openArchivedLog(car)">
-              <span class="car-avatar muted-avatar"><CarIcon :size="20" /></span>
-              <span class="car-text">
-                <span class="car-name">{{ car.name }}</span>
-                <span class="hint">{{ summary(car) }}</span>
+    <div v-else-if="isTablet" class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>{{ t('cars.name') }}</th>
+            <th>{{ t('cars.drivetrain') }}</th>
+            <th>{{ t('cars.energy') }}</th>
+            <th class="is-num">{{ t('log.entriesShort') }}</th>
+            <th class="is-num">{{ t('overview.distance') }}</th>
+            <th class="is-num">{{ t('overview.average') }}</th>
+            <th class="is-num">{{ t('cars.costs') }}</th>
+            <td></td>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="{ car, count, sums, average } in shown" :key="car.id">
+            <td>
+              <button
+                type="button"
+                class="name"
+                :class="{ muted: car.archived }"
+                :aria-label="t('cars.openLog', { name: car.name })"
+                @click="openCarPage(car.id, '/log')"
+              >
+                {{ car.name }}
+              </button>
+              <span v-if="car.isDefault" class="badge badge-accent">{{ t('cars.isDefault') }}</span>
+              <span v-if="car.archived" class="badge">{{ t('cars.archived') }}</span>
+            </td>
+            <td>{{ t(`drivetrain.${car.drivetrain}`) }}</td>
+            <td>{{ t(`energy.${car.energyTypes[0]}`) }}</td>
+            <td class="is-num">{{ formatNumber(count) }}</td>
+            <td class="is-num">{{ km(sums.km) }}</td>
+            <td class="is-num">{{ lPer100(average) }}</td>
+            <td class="is-num">{{ money(sums.cents) }}</td>
+            <td class="is-num">
+              <span class="actions">
+                <button
+                  type="button"
+                  class="btn btn-icon btn-ghost"
+                  :aria-label="t('cars.editName', { name: car.name })"
+                  :title="t('common.edit')"
+                  @click="edit(car)"
+                >
+                  <AppIcon name="edit" />
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-icon btn-ghost"
+                  :aria-label="t('cars.deleteTitle', { name: car.name })"
+                  :title="t('common.delete')"
+                  @click="remove(car)"
+                >
+                  <AppIcon name="trash" />
+                </button>
               </span>
-            </button>
-            <button type="button" class="icon-btn" :aria-label="`${strings.edit}: ${car.name}`" @click="openEdit(car)">
-              <Pencil :size="18" />
-            </button>
-            <button type="button" class="icon-btn" :aria-label="`${strings.delete}: ${car.name}`" @click="askDelete(car)">
-              <Trash2 :size="18" />
-            </button>
-          </div>
-        </div>
-      </section>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
-  </PageLayout>
 
-  <CarDialog v-model:open="dialogOpen" :car="editedCar" />
+    <ul v-else class="list list-divided" role="list">
+      <li v-for="{ car, count, average } in shown" :key="car.id" class="list-row">
+        <button
+          type="button"
+          class="list-row-main open"
+          :aria-label="t('cars.openLog', { name: car.name })"
+          @click="openCarPage(car.id, '/log')"
+        >
+          <span class="row">
+            <span class="list-row-title" :class="{ muted: car.archived }">{{ car.name }}</span>
+            <span v-if="car.isDefault" class="badge badge-accent">{{ t('cars.isDefault') }}</span>
+            <span v-if="car.archived" class="badge">{{ t('cars.archived') }}</span>
+          </span>
+          <span class="list-row-sub">
+            {{ t(`energy.${car.energyTypes[0]}`) }} · {{ tn('log.entries', count) }}
+          </span>
+          <span class="list-row-sub">{{ t('overview.average') }} {{ lPer100(average) }}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn-icon btn-ghost"
+          :aria-label="t('cars.editName', { name: car.name })"
+          @click="edit(car)"
+        >
+          <AppIcon name="edit" />
+        </button>
+        <button
+          type="button"
+          class="btn btn-icon btn-ghost"
+          :aria-label="t('cars.deleteTitle', { name: car.name })"
+          @click="remove(car)"
+        >
+          <AppIcon name="trash" />
+        </button>
+      </li>
+    </ul>
 
-  <UiDialog v-model:open="deleteOpen" :title="carToDelete ? strings.deleteCarTitle(carToDelete.name) : ''" no-close>
-    <p v-if="carToDelete">{{ strings.deleteCarMessage(store.entryCountOfCar(carToDelete.id)) }}</p>
-    <template #actions>
-      <button type="button" class="btn" @click="deleteOpen = false">{{ strings.cancel }}</button>
-      <button type="button" class="btn btn-danger" @click="confirmDelete">{{ strings.delete }}</button>
-    </template>
-  </UiDialog>
+    <button
+      v-if="archived.length"
+      type="button"
+      class="btn btn-ghost fold"
+      :aria-expanded="archiveOpen"
+      @click="archiveOpen = !archiveOpen"
+    >
+      <AppIcon name="archive" />
+      {{ t('cars.archivedCount', { count: archived.length }) }}
+      <AppIcon :name="archiveOpen ? 'chevron-up' : 'chevron-down'" :size="18" />
+    </button>
+
+    <CarSheet :open="open" :car="edited" @close="open = false" />
+    <ConfirmSheet
+      :open="!!toDelete"
+      danger
+      :title="t('cars.deleteTitle', { name: toDelete?.name ?? '' })"
+      :text="tn('cars.deleteText', toDelete ? store.entryCountOfCar(toDelete.id) : 0)"
+      :confirm-label="t('common.delete')"
+      @close="toDelete = null"
+      @confirm="confirmDelete"
+    />
+  </div>
 </template>
 
 <style scoped>
-.cars {
-  max-width: 760px;
+.name,
+.open {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
 }
 
-.car-list {
-  padding-top: 4px;
-  padding-bottom: 4px;
+.name {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  margin-right: var(--space-2);
+  color: var(--accent-ink);
+  font-weight: 500;
 }
 
-.car-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
+.name.muted {
+  color: var(--muted);
 }
 
-.car-avatar {
+.actions {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-card);
-  background: var(--accent-soft);
-  color: var(--accent-text);
 }
 
-.muted-avatar {
-  background: var(--surface-2);
-  color: var(--ink-2);
+/* The icon, not its touch area, ends with the table. */
+.actions,
+.list-row > .btn:last-child {
+  margin-right: -12px;
 }
 
-.car-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1 1 auto;
-  min-width: 0;
+.fold {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--space-4) - 1px);
+  color: var(--muted);
 }
 
-.car-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
-
-.car-open {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.archive {
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-
-.archive-toggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: var(--tap);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink-2);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.archive-toggle span {
-  flex: 1 1 auto;
-  text-align: left;
-}
-
-.chevron.open {
-  transform: rotate(180deg);
+@media (hover: hover) {
+  .name:hover {
+    color: var(--link-hover);
+  }
 }
 </style>

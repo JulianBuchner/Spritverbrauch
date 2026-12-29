@@ -4,7 +4,7 @@ import type { Database } from './types'
 // with the youngest entry; otherwise the car with the lowest position.
 // Archived cars are skipped (SPEC-v2 4); with only archived cars there is no
 // default car. The active car itself follows the URL
-// (src/navigation/useAppHistory.ts) and falls back to this car.
+// (src/navigation/appHistory.ts) and falls back to this car.
 export function pickDefaultCarId(db: Database): string | null {
   const cars = db.cars.filter((car) => !car.archived)
   if (cars.length === 0) return null

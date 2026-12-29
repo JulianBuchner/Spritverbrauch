@@ -1,6 +1,6 @@
 /**
  * SQLite schema of the backend (SPEC-v2 8.3). The `docs` table of the document store stays as it
- * was; the price tables are versioned with `PRAGMA user_version` and created by numbered
+ * was; all other tables are versioned with `PRAGMA user_version` and created by numbered
  * migrations, run at startup. Times are ISO-8601 in UTC.
  */
 import type { DatabaseSync } from 'node:sqlite'
@@ -94,6 +94,15 @@ export const MIGRATIONS: readonly string[] = [
   ${SEED_ROUTE_STATION_IDS.map(
     (id) => `INSERT INTO route_stations (station_id, added_at) VALUES (${id}, ${NOW});`,
   ).join('\n  ')}
+  `,
+  // 2: settings per hub user (server/settings.ts); a missing row means the standard.
+  `
+  CREATE TABLE user_settings (
+    user  TEXT NOT NULL,
+    key   TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user, key)
+  ) WITHOUT ROWID;
   `,
 ]
 

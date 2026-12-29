@@ -165,3 +165,19 @@ describe('sinceLabel (SPEC-v2 9.5)', () => {
     expect(sinceLabel('2026-12-07T08:00:00Z', now)).toEqual({ kind: 'date', text: '7. Dezember' })
   })
 })
+
+describe('English', () => {
+  it('has the numbers and the dates the British way', () => {
+    expect(formatKm(26652, 'en')).toBe('26,652')
+    expect(formatMoney(233310, 'en')).toBe('2,333.10')
+    expect(formatCentsPerLiter(156.6, 'en')).toBe('1.566')
+    expect(formatPriceMilli(1879, 'en')).toBe('1.879')
+    expect(formatMinPrice(1899, 'en')).toBe('≥ 1.899')
+    expect(formatCtDiff(-5, 'en')).toBe('−0.5 ct')
+    expect(formatEntryDate('2023-01-19', '2026-08-17', 'en')).toBe('19 January 2023')
+    expect(formatDateWithWeekday('2026-12-07', '2026-12-10', 'en')).toBe('Mon, 7 December')
+    expect(formatTimestamp('2026-08-17T12:30:00.000Z', 'en')).toBe('17 August 2026, 14:30')
+    expect(formatClock('2026-12-10T06:24:00.000Z', 'en')).toBe('07:24')
+    expect(formatKm(null, 'en')).toBe('–')
+  })
+})

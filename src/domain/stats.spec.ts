@@ -120,7 +120,10 @@ describe('sortEntriesForDisplay (SPEC 9.2)', () => {
   })
 
   it('does not mutate the input array', () => {
-    const entries = [makeEntry({ id: 'a', date: '2020-01-01' }), makeEntry({ id: 'b', date: '2021-01-01' })]
+    const entries = [
+      makeEntry({ id: 'a', date: '2020-01-01' }),
+      makeEntry({ id: 'b', date: '2021-01-01' }),
+    ]
     sortEntriesForDisplay(entries)
     expect(entries.map((entry) => entry.id)).toEqual(['a', 'b'])
   })

@@ -49,13 +49,24 @@ describe('exportBackup', () => {
   })
 })
 
+describe('exportBackup — settings that are no data any more', () => {
+  it('leaves the theme and the accent colour of an old document behind', () => {
+    const db: Database = {
+      ...createEmptyDatabase(),
+      settings: { themeMode: 'dark', accentColor: '#2f7de0', favoriteStationIds: [326] },
+    }
+    expect(exportBackup(db).settings).toEqual({ favoriteStationIds: [326] })
+    expect(db.settings.themeMode).toBe('dark')
+  })
+})
+
 describe('createEmptyDatabase (SPEC 5, SPEC-v2 4)', () => {
   it('creates the documented first-start state', () => {
     const db = createEmptyDatabase()
     expect(db.version).toBe(2)
     expect(db.cars).toEqual([])
     expect(db.entries).toEqual([])
-    expect(db.settings).toEqual({ themeMode: 'system' })
+    expect(db.settings).toEqual({})
     expect(Number.isNaN(Date.parse(db.exportedAt))).toBe(false)
   })
 })

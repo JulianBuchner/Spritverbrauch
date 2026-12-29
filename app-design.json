@@ -1,0 +1,9 @@
+{
+  "commit": "b469ddfe4e",
+  "parts": ["core", "sidebar", "filters", "charts", "tooling"],
+  "skip": {
+    ".prettierignore": "the real data and the specifications stay as they are",
+    "eslint.config.js": "src/domain/ must not import the interface",
+    "src/views/SettingsView.vue": "own settings of the app"
+  }
+}

@@ -3,6 +3,7 @@ import {
   applyAction,
   applyActions,
   entriesOf,
+  isFormPath,
   joinLocation,
   loneEntry,
   normalize,
@@ -20,12 +21,13 @@ const GOLF5 = 'golf5'
 const TEST = 'test'
 const cars: CarContext = { defaultCarId: GOLF7, carIds: [GOLF5, GOLF7, TEST] }
 
-const home = (car: string | null = null): HistoryStack => ({ car, page: null, overlay: null })
+const home = (car: string | null = null): HistoryStack => ({ car, page: null, form: null })
 const page = (path: string, car: string | null = null): HistoryStack => ({
   car,
   page: path,
-  overlay: null,
+  form: null,
 })
+const form = (path: string, on: HistoryStack = ROOT): HistoryStack => ({ ...on, form: path })
 
 function run(start: HistoryStack, actions: HistoryAction[], ctx: CarContext = cars) {
   return actions.reduce((stack, action) => applyAction(stack, action, ctx), start)
@@ -61,10 +63,11 @@ describe('table "Fahrzeug wählen"', () => {
     expect(entriesOf(result)).toHaveLength(2)
   })
 
-  it('closes the drawer before changing the car', () => {
-    const drawer: HistoryStack = { car: null, page: null, overlay: 'drawer' }
-    expect(applyAction(drawer, { type: 'selectCar', carId: GOLF5 }, cars)).toEqual(home(GOLF5))
-    expect(applyAction(drawer, { type: 'selectCar', carId: GOLF7 }, cars)).toEqual(ROOT)
+  it('closes an open form and keeps the page below it', () => {
+    const onLog = form('/entry/1', page('/log'))
+    expect(applyAction(onLog, { type: 'selectCar', carId: GOLF5 }, cars)).toEqual(
+      page('/log', GOLF5),
+    )
   })
 })
 
@@ -82,10 +85,10 @@ describe('subpages', () => {
     expect(entriesOf(result)).toHaveLength(3)
   })
 
-  it('closes an open overlay before opening the page', () => {
-    const drawer: HistoryStack = { car: GOLF5, page: null, overlay: 'drawer' }
-    expect(applyAction(drawer, { type: 'openPage', path: '/graph' }, cars)).toEqual(
-      page('/graph', GOLF5),
+  it('closes an open form', () => {
+    const onHome = form('/entry/new', home(GOLF5))
+    expect(applyAction(onHome, { type: 'openPage', path: '/log' }, cars)).toEqual(
+      page('/log', GOLF5),
     )
   })
 
@@ -94,40 +97,65 @@ describe('subpages', () => {
     expect(applyAction(page('/graph', GOLF5), { type: 'leavePage' }, cars)).toEqual(home(GOLF5))
   })
 
-  it('saving leaves the page exactly like back', () => {
-    expect(applyAction(page('/entry/new', GOLF5), { type: 'leavePage', carId: GOLF5 }, cars)).toEqual(
-      applyAction(page('/entry/new', GOLF5), { type: 'back' }, cars),
+  it('the overview leaves the page and the form on it', () => {
+    const onLog = form('/entry/1', page('/log', GOLF5))
+    expect(applyAction(onLog, { type: 'leavePage' }, cars)).toEqual(home(GOLF5))
+  })
+})
+
+describe('entry form', () => {
+  it('lies on the page it was opened from', () => {
+    for (const below of [ROOT, home(GOLF5), page('/log'), page('/prices?view=map', GOLF5)]) {
+      const open = applyAction(below, { type: 'openForm', path: '/entry/new' }, cars)
+      expect(open).toEqual(form('/entry/new', below))
+      expect(entriesOf(open)).toHaveLength(entriesOf(below).length + 1)
+      // Back and saving both lead to where it was opened.
+      expect(applyAction(open, { type: 'back' }, cars)).toEqual(below)
+      expect(applyAction(open, { type: 'leaveForm' }, cars)).toEqual(below)
+    }
+  })
+
+  it('replaces an open form instead of stacking a second one', () => {
+    const open = form('/entry/1', page('/log'))
+    expect(applyAction(open, { type: 'openForm', path: '/entry/new' }, cars)).toEqual(
+      form('/entry/new', page('/log')),
+    )
+  })
+
+  it('saving leaves the form exactly like back', () => {
+    const open = form('/entry/new', page('/log', GOLF5))
+    expect(applyAction(open, { type: 'leaveForm', carId: GOLF5 }, cars)).toEqual(
+      applyAction(open, { type: 'back' }, cars),
     )
   })
 
   it('saving with another car applies the car table after leaving', () => {
+    const save = (stack: HistoryStack, carId: string) =>
+      applyAction(stack, { type: 'leaveForm', carId }, cars)
     // default active, other car chosen in the form: level 2 is created
-    expect(applyAction(page('/entry/new'), { type: 'leavePage', carId: GOLF5 }, cars)).toEqual(
-      home(GOLF5),
-    )
+    expect(save(form('/entry/new'), GOLF5)).toEqual(home(GOLF5))
+    // the page below stays open and shows the chosen car
+    expect(save(form('/entry/new', page('/log')), GOLF5)).toEqual(page('/log', GOLF5))
     // other car active, third car chosen: level 2 replaced
-    expect(applyAction(page('/entry/new', GOLF5), { type: 'leavePage', carId: TEST }, cars)).toEqual(
-      home(TEST),
-    )
+    expect(save(form('/entry/new', home(GOLF5)), TEST)).toEqual(home(TEST))
     // other car active, default chosen: level 2 removed
-    expect(applyAction(page('/entry/new', GOLF5), { type: 'leavePage', carId: GOLF7 }, cars)).toEqual(
-      ROOT,
-    )
+    expect(save(form('/entry/new', home(GOLF5)), GOLF7)).toEqual(ROOT)
     // same car as active: nothing beyond leaving
-    expect(applyAction(page('/entry/1', GOLF5), { type: 'leavePage', carId: GOLF5 }, cars)).toEqual(
-      home(GOLF5),
-    )
+    expect(save(form('/entry/1', home(GOLF5)), GOLF5)).toEqual(home(GOLF5))
+  })
+
+  it('is told apart from the pages by its path', () => {
+    expect(['/entry/new', '/entry/new?station=4189', '/entry/abc'].every(isFormPath)).toBe(true)
+    expect(['/', '/log', '/prices?view=map', '/einstellungen'].some(isFormPath)).toBe(false)
   })
 })
 
 describe('back', () => {
-  it('closes only the overlay when one is open', () => {
-    expect(applyAction({ car: null, page: null, overlay: 'drawer' }, { type: 'back' }, cars)).toEqual(
-      ROOT,
+  it('closes only the form when one is open', () => {
+    expect(applyAction(form('/entry/new'), { type: 'back' }, cars)).toEqual(ROOT)
+    expect(applyAction(form('/entry/1', page('/log', GOLF5)), { type: 'back' }, cars)).toEqual(
+      page('/log', GOLF5),
     )
-    expect(
-      applyAction({ car: GOLF5, page: '/graph', overlay: 'menu' }, { type: 'back' }, cars),
-    ).toEqual(page('/graph', GOLF5))
   })
 
   it('leaves a subpage to the home page with the car active before', () => {
@@ -141,42 +169,6 @@ describe('back', () => {
 
   it('leaves the stack alone on level 1 (the app closes)', () => {
     expect(applyAction(ROOT, { type: 'back' }, cars)).toEqual(ROOT)
-  })
-})
-
-describe('overlays', () => {
-  it('opens an overlay on any level', () => {
-    expect(applyAction(ROOT, { type: 'openOverlay', id: 'drawer' }, cars)).toEqual({
-      car: null,
-      page: null,
-      overlay: 'drawer',
-    })
-    expect(applyAction(page('/graph', GOLF5), { type: 'openOverlay', id: 'menu' }, cars)).toEqual({
-      car: GOLF5,
-      page: '/graph',
-      overlay: 'menu',
-    })
-  })
-
-  it('replaces an open overlay instead of stacking a second one', () => {
-    const drawer: HistoryStack = { car: null, page: null, overlay: 'drawer' }
-    const result = applyAction(drawer, { type: 'openOverlay', id: 'add-car' }, cars)
-    expect(result).toEqual({ car: null, page: null, overlay: 'add-car' })
-    expect(entriesOf(result)).toHaveLength(2)
-  })
-
-  it('closes the overlay with the given id and ignores other ids', () => {
-    const menu: HistoryStack = { car: GOLF5, page: '/graph', overlay: 'menu' }
-    expect(applyAction(menu, { type: 'closeOverlay', id: 'menu' }, cars)).toEqual(page('/graph', GOLF5))
-    expect(applyAction(menu, { type: 'closeOverlay', id: 'drawer' }, cars)).toEqual(menu)
-    expect(applyAction(ROOT, { type: 'closeOverlay', id: 'drawer' }, cars)).toEqual(ROOT)
-  })
-
-  it('the overlay entry shares the URL of the entry below', () => {
-    const onHome = entriesOf({ car: GOLF5, page: null, overlay: 'drawer' })
-    expect(onHome[2]).toMatchObject({ path: '/', car: GOLF5, overlay: 'drawer' })
-    const onPage = entriesOf({ car: GOLF5, page: '/graph', overlay: 'menu' })
-    expect(onPage[3]).toMatchObject({ path: '/graph', car: null, overlay: 'menu' })
   })
 })
 
@@ -222,12 +214,12 @@ describe('self-correction', () => {
     expect(applyAction(afterSecond, { type: 'leavePage' }, cars)).toEqual(home(GOLF5))
   })
 
-  it('waits while an overlay is open on the home page and corrects when it closes', () => {
-    const dialog: HistoryStack = { car: TEST, page: null, overlay: 'import-result' }
+  it('waits while the form is open on the home page and corrects when it closes', () => {
+    const open = form('/entry/new', home(TEST))
     const without: CarContext = { ...cars, carIds: [GOLF5, GOLF7] }
-    expect(applyAction(dialog, { type: 'carDeleted', carId: TEST }, cars)).toEqual(dialog)
-    expect(applyAction(dialog, { type: 'closeOverlay', id: 'import-result' }, without)).toEqual(ROOT)
-    expect(applyAction(dialog, { type: 'back' }, without)).toEqual(ROOT)
+    expect(applyAction(open, { type: 'carDeleted', carId: TEST }, cars)).toEqual(open)
+    expect(applyAction(open, { type: 'leaveForm' }, without)).toEqual(ROOT)
+    expect(applyAction(open, { type: 'back' }, without)).toEqual(ROOT)
   })
 
   it('never leaves a home entry whose back press would have no visible effect', () => {
@@ -253,7 +245,7 @@ describe('special cases', () => {
     const target = normalize(stackFromUrl('/graph', null), cars)
     const plan = planTransition([loneEntry('/graph', null)], entriesOf(target))
     expect(plan.pop).toBe(0)
-    expect(plan.replace).toMatchObject({ path: '/', car: null, overlay: null })
+    expect(plan.replace).toMatchObject({ path: '/', car: null })
     expect(plan.push.map((entry) => entry.path)).toEqual(['/graph'])
   })
 
@@ -279,12 +271,12 @@ describe('special cases', () => {
   it('a reload keeps the stack stored with the entry', () => {
     // The composable reads `history.state.sv`; the entry list carries exactly
     // the stack each entry must store.
-    const entries = entriesOf({ car: GOLF5, page: '/graph', overlay: 'menu' })
+    const entries = entriesOf(form('/entry/1', page('/graph', GOLF5)))
     expect(entries.map((entry) => entry.stack)).toEqual([
       ROOT,
       home(GOLF5),
       page('/graph', GOLF5),
-      { car: GOLF5, page: '/graph', overlay: 'menu' },
+      form('/entry/1', page('/graph', GOLF5)),
     ])
   })
 })
@@ -297,7 +289,7 @@ describe('transition plan', () => {
   })
 
   it('pops when the target is a prefix of the current stack', () => {
-    const plan = planTransition(entriesOf({ car: GOLF5, page: '/cars', overlay: 'd' }), entriesOf(ROOT))
+    const plan = planTransition(entriesOf(form('/entry/1', page('/cars', GOLF5))), entriesOf(ROOT))
     expect(plan).toEqual({ pop: 3, replace: null, push: [] })
   })
 
@@ -310,7 +302,7 @@ describe('transition plan', () => {
 
   it('pops the surplus and replaces when the target branches off deeper', () => {
     const plan = planTransition(
-      entriesOf({ car: GOLF5, page: '/entry/new', overlay: 'date' }),
+      entriesOf(form('/entry/new', page('/log', GOLF5))),
       entriesOf(home(TEST)),
     )
     // Four entries, one in common: two go back, the third is replaced.
@@ -329,15 +321,12 @@ describe('transition plan', () => {
 })
 
 describe('acceptance scenarios (docs/bugs/02, "Abnahme")', () => {
-  it('1: pages and overlays never pile up', () => {
+  it('1: pages and forms never pile up', () => {
     const result = run(ROOT, [
-      { type: 'openOverlay', id: 'drawer' },
       { type: 'openPage', path: '/graph' },
       { type: 'leavePage' },
-      { type: 'openOverlay', id: 'menu' },
-      { type: 'openPage', path: '/entry/1' },
-      { type: 'leavePage', carId: GOLF7 },
-      { type: 'openOverlay', id: 'drawer' },
+      { type: 'openForm', path: '/entry/1' },
+      { type: 'leaveForm', carId: GOLF7 },
       { type: 'openPage', path: '/cars' },
     ])
     expect(result).toEqual(page('/cars'))
@@ -345,7 +334,7 @@ describe('acceptance scenarios (docs/bugs/02, "Abnahme")', () => {
   })
 
   it('2: other car, back, app closes', () => {
-    const golf5 = run(ROOT, [{ type: 'openOverlay', id: 'drawer' }, { type: 'selectCar', carId: GOLF5 }])
+    const golf5 = run(ROOT, [{ type: 'selectCar', carId: GOLF5 }])
     expect(golf5).toEqual(home(GOLF5))
     expect(applyAction(golf5, { type: 'back' }, cars)).toEqual(ROOT)
   })
@@ -364,7 +353,6 @@ describe('acceptance scenarios (docs/bugs/02, "Abnahme")', () => {
     expect(
       run(ROOT, [
         { type: 'selectCar', carId: GOLF5 },
-        { type: 'openOverlay', id: 'drawer' },
         { type: 'selectCar', carId: GOLF7 },
       ]),
     ).toEqual(ROOT)
@@ -390,11 +378,21 @@ describe('acceptance scenarios (docs/bugs/02, "Abnahme")', () => {
 
   it('7: saving an entry for another car activates it with one level', () => {
     const result = run(ROOT, [
-      { type: 'openPage', path: '/entry/new' },
-      { type: 'leavePage', carId: GOLF5 },
+      { type: 'openForm', path: '/entry/new' },
+      { type: 'leaveForm', carId: GOLF5 },
     ])
     expect(result).toEqual(home(GOLF5))
     expect(applyAction(result, { type: 'back' }, cars)).toEqual(ROOT)
+  })
+
+  it('15: editing from the log leads back to the log, then to the overview', () => {
+    const edited = run(ROOT, [
+      { type: 'openPage', path: '/log' },
+      { type: 'openForm', path: '/entry/1' },
+      { type: 'leaveForm', carId: GOLF7 },
+    ])
+    expect(edited).toEqual(page('/log'))
+    expect(applyAction(edited, { type: 'back' }, cars)).toEqual(ROOT)
   })
 
   it('8: making the active car the default removes its level on return', () => {
@@ -419,10 +417,16 @@ describe('acceptance scenarios (docs/bugs/02, "Abnahme")', () => {
 })
 
 describe('SPEC-v2 9.0: subpages with query', () => {
-  it('a subpage carries its query into the history entry', () => {
-    const stack = applyAction(ROOT, { type: 'openPage', path: '/entry/new?station=4189' }, cars)
-    expect(stack).toEqual(page('/entry/new?station=4189'))
-    expect(entriesOf(stack).map((entry) => entry.path)).toEqual(['/', '/entry/new?station=4189'])
+  it('a subpage and a form carry their query into the history entry', () => {
+    const stack = run(ROOT, [
+      { type: 'openPage', path: '/prices?view=map' },
+      { type: 'openForm', path: '/entry/new?station=4189' },
+    ])
+    expect(entriesOf(stack).map((entry) => entry.path)).toEqual([
+      '/',
+      '/prices?view=map',
+      '/entry/new?station=4189',
+    ])
   })
 
   it('"Liste | Karte" replaces the subpage entry instead of adding one', () => {
@@ -449,6 +453,7 @@ describe('SPEC-v2 9.0: subpages with query', () => {
   it('a deep link with query is a subpage without level 2 below it', () => {
     expect(stackFromUrl('/prices?view=map', null)).toEqual(page('/prices?view=map'))
     expect(loneEntry('/prices?view=map', null).path).toBe('/prices?view=map')
+    expect(stackFromUrl('/entry/new?station=4189', null)).toEqual(form('/entry/new?station=4189'))
   })
 
   it('switching subpages from the sidebar replaces the subpage', () => {

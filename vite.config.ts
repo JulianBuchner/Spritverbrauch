@@ -1,76 +1,68 @@
 /// <reference types="vitest/config" />
-import { defineConfig, loadEnv } from 'vite'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath, URL } from 'node:url'
+import { parseEnv } from 'node:util'
+import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { VitePWA } from 'vite-plugin-pwa'
+import { APP } from './shared/app.ts'
+import { normalizeBasePath } from './shared/basePath.ts'
 
-// The hub serves the app under /Spritverbrauch/ (Home-Dashboard on the M3).
-const REPO_NAME = 'Spritverbrauch'
+// Base path of the app, read at build time from BASE_PATH like the backend (shared/basePath.ts:
+// the environment first, then `.env`), default `/`. The backend runs API-only; the dev proxy
+// below strips the `<base>api` prefix, as the hub does in production. API_PATH is for a backend
+// that has its routes below a path of its own (`/api`). `.env` is only parsed
+// here, not loaded into process.env (vitest workers inherit process.env).
+const dotenv: Record<string, string | undefined> = existsSync('.env')
+  ? (parseEnv(readFileSync('.env', 'utf8')) as Record<string, string | undefined>)
+  : {}
+const APP_PATH = normalizeBasePath(process.env.BASE_PATH ?? dotenv.BASE_PATH)
+const API_PATH = process.env.API_PATH ?? dotenv.API_PATH ?? ''
 
-// Local development without the hub: `npm run server` starts the backend, and
-// this proxy strips the prefix the hub would strip (`/Spritverbrauch/api/*` ->
-// `/*`). On the M3, 3200 is production: DEV_API_TARGET (env or .env.local)
-// must point at the dev backend there.
-const API_TARGET =
-  loadEnv('development', process.cwd(), 'DEV_').DEV_API_TARGET || 'http://127.0.0.1:3200'
-const apiProxy = {
-  [`/${REPO_NAME}/api`]: {
-    target: API_TARGET,
-    rewrite: (path: string) => path.replace(new RegExp(`^/${REPO_NAME}/api`), ''),
-  },
-}
+/** Dev ports on the M3 are 5000 to 9999 (~/dev/CLAUDE.md); production uses 3000 to 3900 and more. */
+const isDevPort = (port: number) => port >= 5000 && port < 10_000 && port !== 8100
 
-export default defineConfig({
-  base: `/${REPO_NAME}/`,
-  plugins: [
-    vue(),
-    // Over plain HTTP the browser registers no service worker; that is
-    // expected. With HTTPS the Workbox NavigationRoute answers every
-    // navigation under /Spritverbrauch/ except /api/ with the cached
-    // index.html, which can hide the hub's login redirect; the 401 handling
-    // in the store covers that case.
-    VitePWA({
-      registerType: 'autoUpdate',
-      workbox: {
-        // App shell plus the self-hosted fonts (woff2 only: every target
-        // browser picks it first), so an offline cold start renders.
-        // Deliberately no runtime caching: map tiles and /api/ answers are
-        // never cached (SPEC-v2 11).
-        globPatterns: ['**/*.{js,css,html,woff2}'],
-        navigateFallbackDenylist: [/\/api\//],
+export default defineConfig(({ command }) => {
+  const apiPort = Number(process.env.PORT ?? dotenv.PORT ?? APP.port)
+  // The backends trust X-Hub-* headers: a dev proxy to a production port would give anyone who
+  // reaches the dev UI admin access to the real data.
+  if (command === 'serve' && !isDevPort(apiPort)) {
+    throw new Error(`The dev proxy must point at a dev port, got ${apiPort}.`)
+  }
+  const proxy = {
+    [`${APP_PATH}api`]: {
+      target: `http://127.0.0.1:${apiPort}`,
+      rewrite: (path: string) => path.replace(new RegExp(`^${APP_PATH}api`), API_PATH),
+    },
+  }
+  return {
+    base: APP_PATH,
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+        '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
       },
-      manifest: {
-        name: 'Spritverbrauch',
-        short_name: 'Spritverbrauch',
-        description: 'Tankverbrauch erfassen und auswerten',
-        lang: 'de',
-        display: 'standalone',
-        theme_color: '#0a0a0b',
-        // Dark so the splash screen does not flash white in the dark theme.
-        background_color: '#0a0a0b',
-        icons: [
-          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
+    },
+    plugins: [vue()],
+    server: { host: '127.0.0.1', port: apiPort + 1, strictPort: true, proxy },
+    preview: { host: '127.0.0.1', port: apiPort + 1, strictPort: true, proxy },
+    build: {
+      rolldownOptions: {
+        output: {
+          // Libraries in their own chunks so their hashes stay stable. ECharts is only loaded by
+          // pages with charts.
+          codeSplitting: {
+            groups: [
+              { name: 'vue', test: /[/\\]node_modules[/\\](vue|@vue|vue-router|pinia)[/\\]/ },
+              { name: 'echarts', test: /[/\\]node_modules[/\\](echarts|zrender)[/\\]/ },
+            ],
+          },
+        },
       },
-    }),
-  ],
-  server: { proxy: apiProxy },
-  preview: { proxy: apiProxy },
-  build: {
-    // ECharts core with line, bar, grid, tooltip, legend and the canvas
-    // renderer is ~530 kB minified on its own; it loads only with the prices
-    // and statistics pages.
-    chunkSizeWarningLimit: 600,
-    // No manual chunk groups: the ECharts group took a bundler helper from
-    // the app chunk that imports it, a cycle that broke loading the prices and
-    // statistics pages in production (TypeError: e is not a function).
-  },
-  test: {
-    environment: 'node',
-    include: ['src/**/*.spec.ts', 'server/**/*.spec.ts'],
-    // Date tests must be platform-independent (a TZ prefix in the npm script
-    // would not work on Windows).
-    env: { TZ: 'Europe/Vienna' },
-  },
+    },
+    test: {
+      environment: 'node',
+      include: ['test/**/*.test.ts', 'src/**/*.spec.ts'],
+      env: { TZ: 'Europe/Vienna' },
+    },
+  }
 })

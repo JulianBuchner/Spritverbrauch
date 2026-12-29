@@ -8,6 +8,10 @@ Verbindliche Spezifikation für v2. Sie baut auf `SPEC.md` (v1) auf:
 - Ausdrücklich **ersetzt** durch v2: §1 (Ziel), §2 (Stack), §3 (Verzeichnisse), §4 (Datenmodell),
   §5 (Persistenz, nur ergänzt), §6.1 (Eigenformat), §9 (Screens), §10 (Theme), §11
   (`MetricValue`, nur Optik), §13 (Deployment), §14 (Konventionen, ergänzt).
+- **Seit dem Redesign vom 29.12.2026** gelten für Rahmen, Farben, Schrift, Abstände, Bausteine,
+  Diagramme, Sprachen und Einstellungen die gemeinsamen Regeln aller Apps in `DESIGN.md` des Repos
+  `App-Design` (`~/dev/App-Design`). Diese SPEC sagt, **was** eine Seite zeigt und wie gerechnet wird,
+  `DESIGN.md`, wie es aussieht. §9 und §10 sind darauf angepasst.
 
 Wenn etwas weder hier noch in v1 steht: **nachfragen statt erfinden** (siehe `CLAUDE.md`).
 Die Design-Entwürfe im Canvas „Spritverbrauch v2 – UI-Entwürfe“
@@ -46,7 +50,7 @@ aktiv) und Golf 5 (verkauft, wird archiviert).
   Live-Abfrage „In meiner Nähe“ ohne Speichern.
 - Automatisches Ausdünnen der Abfragepunkte, Heatmaps „wann ist es am günstigsten“
   (brauchen erst Wochen an Daten).
-- Mehrere Nutzer, Mehrsprachigkeit.
+- Mehrere Nutzer mit getrennten Daten.
 
 ---
 
@@ -54,8 +58,8 @@ aktiv) und Golf 5 (verkauft, wird archiviert).
 
 | # | Entscheidung |
 |---|---|
-| E1 | Hub-Look wie im Canvas: dunkel zuerst, Akzent Cyan, Inter + Space Grotesk. Vuetify fliegt raus, eigene `tokens.css`. Layout wie Filmhistorie: Drawer unter 1024 px, Sidebar ab 1024 px. |
-| E2 | Akzentfarbe fix (Cyan). Die Farbwahl aus v1 („Design auswählen“, Seed-Farbe) entfällt. Es bleibt Hell/Dunkel/System. |
+| E1 | Design „App mit Seitenleiste“ aus `App-Design` (29.12.2026, vorher Hub-Look wie im Canvas): dunkel ist Standard, Akzent Cyan, Schublade unter 1024 px, Seitenleiste ab 1024 px. Keine UI-Bibliothek. |
+| E2 | Akzentfarbe frei wählbar, Standard Cyan (25.12.2026). Akzentfarbe und Sprache gelten pro Person und liegen am Server, Hell/Dunkel/System gilt pro Gerät (29.12.2026). Nichts davon steht im Dokument oder im Backup. |
 | E3 | Charts mit ECharts statt Chart.js (wie Filmhistorie/Systemmonitor). |
 | E4 | Nutzdaten bleiben im synchronisierten JSON-Dokument (offline-fähig), neu `version: 2`, Migration v1 → v2 eingebaut. Nur die Preisdaten liegen in eigenen SQLite-Tabellen. |
 | E5 | Backend bleibt ohne Abhängigkeiten (`node:http` + `node:sqlite`), kein Fastify. Der Deploy braucht weiter keine `node_modules`. |
@@ -74,6 +78,7 @@ aktiv) und Golf 5 (verkauft, wird archiviert).
 | E18 | Keine Benachrichtigungen: Julian schaut vor der Fahrt in die App. |
 | E19 | SPEC und `CLAUDE.md` dürfen für v2 angepasst werden (Datenbanktabellen, Migrationen). |
 | E20 | Zum Schluss läuft ein Dev-Server am M3, und Julian bekommt gesagt, welchen Port er in VS Code weiterleiten muss (§13, Subtask 8). |
+| E21 | Deutsch und Englisch, Deutsch ist Standard (29.12.2026). |
 
 ---
 
@@ -83,17 +88,17 @@ aktiv) und Golf 5 (verkauft, wird archiviert).
 |---|---|
 | Framework | Vue 3 (`<script setup>`) + TypeScript strict — unverändert |
 | Build | Vite — unverändert |
-| UI | **eigene Komponenten**, keine UI-Bibliothek. Vuetify, `vite-plugin-vuetify`, `@material/material-color-utilities` und `@mdi/font` werden entfernt. |
-| Styles | `src/styles/tokens.css` (alle Farben, Radien, Abstände als CSS-Variablen) + `src/styles/base.css` |
-| Schriften | selbst gehostet über `@fontsource/inter` (400–700), `@fontsource/space-grotesk` (500–700), `@fontsource/ibm-plex-mono` (400, 500). Kein Google-Fonts-Request. |
-| Icons | `lucide-vue-next` (einzeln importiert, tree-shaken) |
+| UI | die **gemeinsamen Teile aus `App-Design`**, keine UI-Bibliothek. Eigene Komponenten nur für Inhalte dieser App (Tankbuch, Preise, Karte). |
+| Styles | `src/styles/tokens.css` und `base.css` (in allen Apps gleich) + `accent.css` (Standardakzent dieser App) |
+| Schriften | selbst gehostet über `@fontsource-variable/inter` und `@fontsource-variable/space-grotesk`. Kein Google-Fonts-Request. |
+| Icons | gemeinsame Liste `src/components/ui/icons.ts` |
 | State | Pinia — unverändert |
 | Persistenz Client | `idb-keyval` + Sync mit dem Docstore — unverändert (§5) |
-| Charts | **ECharts** (`echarts/core` mit modularen Imports: Line, Bar, Grid, Tooltip, Legend, DataZoom nach Bedarf). Chart.js, `chartjs-adapter-date-fns` entfallen; `date-fns` nur behalten, wenn noch verwendet. |
+| Charts | **ECharts** über die gemeinsamen Diagramme (`src/components/charts/`). Ein fehlendes Diagramm entsteht zuerst in `App-Design`. |
 | Karte | **Leaflet** (`leaflet`), Kacheln von OpenStreetMap |
 | Backend | `server/` mit `node:http` + `node:sqlite`, nur „erasable“ TypeScript (Type-Stripping von Node), **keine** npm-Abhängigkeiten |
-| PWA | `vite-plugin-pwa` — unverändert |
-| Tests | Vitest, jetzt auch für `server/` (inkl. `server/shared/`) |
+| PWA | `vite-plugin-pwa`, eingestellt in `scripts/build.config.ts` |
+| Tests | Vitest: `src/**/*.spec.ts` neben dem Code, `test/` für `server/` (inkl. `server/shared/`) |
 | Lint | ESLint + Prettier — unverändert |
 
 ---
@@ -152,9 +157,10 @@ export interface Entry {
 }
 
 export interface Settings {
-  themeMode: 'light' | 'dark' | 'system'
-  lastExportedAt?: string    // unverändert
-  // seedColor entfällt (E2)
+  lastExportedAt?: string        // unverändert
+  favoriteStationIds?: number[]  // Favoriten (Julian, 10.12.2026)
+  // themeMode und accentColor nur noch in Dokumenten vor dem 29.12.2026: die App übernimmt sie
+  // einmal in die Einstellungen des Geräts bzw. der Person (E2) und exportiert sie nicht mehr.
 }
 
 export interface Database {
@@ -211,7 +217,7 @@ Pure Funktion `migrateV1ToV2(db: DatabaseV1): Database` in `src/domain/migrate.t
 - Ändert Julian den Energieträger eines Fahrzeugs, fragt ein Dialog, ob alle bestehenden
   Einträge dieses Fahrzeugs mit umgestellt werden sollen („Ja, alle n Einträge umstellen“ /
   „Nein, nur für neue Einträge“).
-- Wo migriert wird: in `src/persistence/db.ts` an **jeder** Stelle, an der ein Dokument
+- Wo migriert wird: in `src/data/db.ts` an **jeder** Stelle, an der ein Dokument
   hereinkommt — beim Lesen aus IndexedDB (vor dem Senden einer noch ausstehenden Änderung), im
   Body von `GET /docs/db` und im Body einer 409-Antwort — sowie beim Import eines v1-Backups.
   Ein migriertes Dokument wird danach als v2 gespeichert (normaler Speicherweg, §5).
@@ -222,7 +228,7 @@ Pure Funktion `migrateV1ToV2(db: DatabaseV1): Database` in `src/domain/migrate.t
 
 ## 5. Persistenz und Sync (Client)
 
-Unverändert aus v1/Hub-Sync (`src/persistence/db.ts`): IndexedDB-Key `spritverbrauch:db`,
+Unverändert aus v1/Hub-Sync (`src/data/db.ts`): IndexedDB-Key `spritverbrauch:db`,
 Sync über `GET/PUT <BASE_URL>api/docs/db` mit Revision, 409 = Server gewinnt, offline = pending.
 
 Änderungen:
@@ -237,8 +243,10 @@ Sync über `GET/PUT <BASE_URL>api/docs/db` mit Revision, 409 = Server gewinnt, o
   aktualisiert hat. Der v2-Client behandelt `400` **nicht** als offline, sondern zeigt die
   Snackbar „Diese App-Version ist veraltet – bitte neu laden“ (für den Fall, dass der Server
   irgendwann ein höheres Schema verlangt).
-- Der debounced Speicherweg für Settings bleibt (Theme-Umschalter), auch wenn der Farbwähler
-  entfällt.
+- Der debounced Speicherweg für Settings bleibt (Favoriten).
+- **Eigener Speicher je Pfad:** Der Name in IndexedDB hängt am Pfad der App
+  (`src/data/storageSpace.ts`), damit Testdaten der Dev-Kachel im Hub nie in die Produktion
+  gelangen. Für `/Spritverbrauch/` bleibt er `spritverbrauch`.
 
 ---
 
@@ -250,11 +258,13 @@ Genau `Database` aus §4 mit `version: 2`. Export schreibt immer v2.
 
 Import erkennt:
 
-1. `version: 2` → direkt (Validierung aller neuen Felder, deutsche Fehlermeldungen wie v1)
+1. `version: 2` → direkt (Validierung aller neuen Felder; Fehler als Code mit einem Satz je Sprache;
+   Design und Akzentfarbe älterer Backups werden ignoriert)
 2. `version: 1` → v1-Parser (bestehend) + `migrateV1ToV2`
 3. kein `version`, aber `fuelEntries` → Referenzformat (v1 §6.2) + `migrateV1ToV2`
 
-Import ersetzt weiterhin alles (v1 §6.3), Bestätigungs- und Ergebnisdialog unverändert.
+Import ersetzt weiterhin alles (v1 §6.3). Vorher fragt ein Fenster nach, das Ergebnis steht in einer
+Meldung mit „Ansehen“.
 
 ### 6.2 Referenzformat
 
@@ -500,7 +510,8 @@ Alle Pfade hinter dem Hub unter `<BASE_URL>api/…` (der Hub entfernt das Präfi
 | `GET /stations` | alle bekannten Tankstellen (Stammdaten + Details, ohne Preise) |
 | `GET /nearby?lat=<lat>&lon=<lon>&fuel=DIE` | Live-Weiterleitung an E-Control `by-address`. **Speichert nichts** in der Datenbank (E10). Koordinaten auf 3 Nachkommastellen gerundet (~100 m); dieselbe gerundete Abfrage wird 60 s lang aus einem Zwischenspeicher im Arbeitsspeicher beantwortet; insgesamt höchstens eine Anfrage an E-Control alle 10 s (sonst `429 { error: "too_many_requests" }`). |
 | `GET /poller/status` | letzte 20 Läufe, aktive Einstellungen, Anzahl Tankstellen mit aktuellem Preis |
-| `GET /route-stations` · `PUT /route-stations/:id` · `DELETE /route-stations/:id` | Arbeitsweg-Liste pflegen. `PUT` mit Body `{ name, lat, lon }` (der Server kennt eine Tankstelle aus „In meiner Nähe“ sonst nicht). Hat sie keinen aktiven Abfragepunkt in < 1 km Entfernung, wird einer an ihren Koordinaten angelegt (Bezeichnung = Name). |
+| `GET /settings` · `PATCH /settings` | Akzentfarbe und Sprache der Person (Header `X-Hub-User`), `null` = Standard |
+| `GET /route-stations` · `PUT /route-stations/:id` · `DELETE /route-stations/:id` | Arbeitsweg-Liste pflegen. `PUT` mit Body `{ name, lat, lon }` (der Server kennt eine Tankstelle aus „In meiner Nähe“ sonst nicht). Hat sie keinen aktiven Abfragepunkt in < 1 km Entfernung, wird einer an ihren Koordinaten angelegt (Bezeichnung = Name). `PUT` mit `{ restore: true }` macht das Entfernen rückgängig und legt nie einen Punkt an. |
 | `GET /query-points` · `POST /query-points` · `PATCH /query-points/:id` · `DELETE /query-points/:id` | Abfragepunkte pflegen (`label`, `lat`, `lon`, `active`) |
 
 Fehler: `400 { error }` bei ungültigen Parametern, `404 { error: "not_found" }`,
@@ -522,87 +533,75 @@ Fehler: `400 { error }` bei ungültigen Parametern, `404 { error: "not_found" }`
 | `/prices` (`?view=map`) | Preise am Arbeitsweg | Unterseite |
 | `/stats` | Statistik | Unterseite |
 | `/cars` | Fahrzeuge | Unterseite |
-| `/settings` | Einstellungen | Unterseite |
-| `/entry/new` (`?station=<econtrolId>`) | Eintrag anlegen | Unterseite |
-| `/entry/:id` | Eintrag bearbeiten | Unterseite |
-| `/graph` → `/stats`, `/appearance` → `/settings` | Weiterleitungen (alte Lesezeichen) | — |
+| `/einstellungen` | Einstellungen (Adresse wie in allen Apps) | Unterseite |
+| `/entry/new` (`?station=<econtrolId>`) | Eintrag anlegen | Formular |
+| `/entry/:id` | Eintrag bearbeiten | Formular |
+| `/settings`, `/appearance` → `/einstellungen`, `/graph` → `/stats`, `/#/…` → `/…` | Weiterleitungen (alte Lesezeichen) | — |
 
 Das Navigationsmodell aus `docs/bugs/02-zurueck-navigation.md` („Soll-Verhalten“) und
 `src/navigation/rules.ts` bleibt verbindlich: höchstens Startseite → anderes Fahrzeug →
-**eine** Unterseite → **ein** Overlay. Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
+**eine** Unterseite → **ein** Formular; Fenster und Schublade liegen darüber und schließen zuerst.
+Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
 
-- **Unterseiten-Eintrag mit Query:** `page` enthält Pfad **und** Query (`/prices?view=map`,
-  `/entry/new?station=4189`); `useAppHistory` und `HistoryEntry` geben die Query weiter.
+- **Formular als eigene Ebene (29.12.2026):** Zurück und Speichern führen zu der Seite, von der aus
+  es geöffnet wurde, also vom Tankbuch wieder ins Tankbuch.
+- **Einträge mit Query:** `page` und `form` enthalten Pfad **und** Query (`/prices?view=map`,
+  `/entry/new?station=4189`).
 - **Liste | Karte** ersetzt den Unterseiten-Eintrag (kein zusätzlicher Verlaufseintrag).
-- Wechsel zwischen Unterseiten über Sidebar/Drawer **ersetzt** die Unterseite (`openPage`,
-  wie bisher). Der Menüpunkt **Übersicht** verlässt die Unterseite (`leavePage`).
+- Wechsel zwischen Unterseiten über Seitenleiste oder Schublade **ersetzt** die Unterseite
+  (`openPage`). Der Menüpunkt **Übersicht** verlässt sie (`leavePage`). Alle Links laufen durch diese
+  Regeln (`src/navigation/appHistory.ts`).
 - **Fahrzeugwechsel** im Umschalter folgt der bestehenden Regel `selectCar`: Ebene 2 ändert
-  sich, eine offene Unterseite bleibt offen und zeigt danach das gewählte Fahrzeug.
+  sich, eine offene Unterseite bleibt offen und zeigt danach das gewählte Fahrzeug. Ein offenes
+  Formular schließt, mit Rückfrage bei ungespeicherten Eingaben.
 - **Archivierte Fahrzeuge** öffnet man aus `/cars`: Tippen auf ein archiviertes Fahrzeug =
   `selectCar(id)` und danach `openPage('/log')`. Der Umschalter zeigt dann zusätzlich dieses
   archivierte Fahrzeug als aktiv (gekennzeichnet „archiviert“).
-- **Höchstens ein Overlay:** Folge-Schritte innerhalb eines Overlays (z. B. „Andere Tankstelle
-  eingeben“ in der Tankstellen-Auswahl, die Energieträger-Rückfrage im Fahrzeug-Dialog) sind
-  Ansichten **im selben** Overlay, kein zweites Overlay.
-- Neue Overlays: Tankstellen-Auswahl, Tankstellen-Details (Blatt/Panel), Bestätigungsdialoge.
-- **Kopfzeile unter 1024 px:** Übersicht, Tankbuch, Preise, Statistik, Fahrzeuge und
-  Einstellungen zeigen den Menü-Knopf; das Eintragsformular zeigt den Zurück-Pfeil. Android-
-  Zurück verhält sich überall nach dem Modell (Unterseite → Übersicht).
+- **Folge-Schritte** eines Fensters: „Andere Tankstelle eingeben“ ist eine Ansicht im selben Fenster.
+  Die Energieträger-Rückfrage liegt als zweites Fenster darüber, Zurück führt ins Formular.
 
-**Shell (wie Filmhistorie/Notenarchiv)**
+**Rahmen** (nach `DESIGN.md`, Abschnitt 3)
 
-- **≥ 1024 px:** feste Sidebar links (232 px), Inhalt rechts, max. Inhaltsbreite 1120 px.
-- **< 1024 px:** Kopfzeile (56 px) mit Menü-Knopf, Seitentitel und seitenbezogener Aktion;
-  Navigation als Overlay-Drawer.
-- Sidebar/Drawer, von oben: App-Name mit Logo · **Fahrzeug-Umschalter** (nur nicht archivierte
-  Fahrzeuge; ein Fahrzeug → nur Anzeige) · Übersicht · Tankbuch · Preise am Arbeitsweg ·
-  Statistik · Fahrzeuge · unten abgesetzt Einstellungen. Aktiver Punkt: `--accent-soft`
-  Hintergrund, Text/Icon in `--accent-text`.
-- **„Tanken eintragen“:** am Handy als FAB (unten rechts, mit Text „Tanken“) auf Übersicht und
-  Tankbuch; ab 1024 px als Knopf im Seitenkopf. Listen haben unten genug Abstand, damit der
-  FAB nichts verdeckt.
-- Fehlerkarte mit „Erneut versuchen“ statt leerer Seiten; Lade-Skelette statt Spinner.
-- Snackbar unten (Text + optionale Aktion), z. B. „Eintrag gelöscht · Widerrufen“ (6 s).
+- Seitenleiste bzw. Schublade von oben: Name mit Zeichen · **Fahrzeug-Auswahl** (nur nicht archivierte
+  Fahrzeuge und das gerade gezeigte; bei nur einem entfällt sie) · **Tanken eintragen** · Übersicht ·
+  Tankbuch · Preise · Statistik · Fahrzeuge · unten die Zahl aller Tankvorgänge, Einstellungen, Zum Hub.
+- Am Handy ist „Tanken eintragen“ der runde Knopf, auf der Seite Fahrzeuge legt er ein Fahrzeug an.
+- Die Seiten nutzen die ganze Breite. Formular und Einstellungen sind schmal und mittig.
+- Löschen geschieht sofort, 8 s lang gibt es „Rückgängig“. Eine Rückfrage gibt es beim Import und bei
+  einem Fahrzeug, das Einträge hat.
 - Keine horizontale Scrollleiste bei 375 px Breite auf keiner Route.
 
 ### 9.1 Übersicht (`/`)
 
-Entspricht dem Canvas-Artboard „Desktop – Übersicht“ **ohne** die Wartungs-Karte (Phase 3).
-
-1. Seitenkopf: Titel „Übersicht“, darunter Fahrzeugname; rechts (≥ 1024 px) „Tanken eintragen“.
+1. Seitenkopf: Titel „Übersicht“, darunter Fahrzeugname.
 2. **Kennzahlen** (4 Kacheln, umbrechend): Ø Verbrauch (l/100 km), Kosten pro 100 km, Ø €/l,
    Gefahren gesamt (km) mit Gesamtkosten als Unterzeile. Werte und Regeln exakt wie v1 §7
    (Summen über alle, Durchschnitte über `countInStats`), Stichprobenhinweis wie v1.
 3. **Günstigste am Arbeitsweg** (Karte): die 4 günstigsten Arbeitsweg-Tankstellen nach der
-   Anzeigeregel (§8.3), je Zeile Rang, Name, Ort/Straße, Änderung seit dem Vorgängerpreis
+   Anzeigeregel (§8.3), je Zeile Name, Ort/Straße, Änderung seit dem Vorgängerpreis
    (`−2,0 ct`), „seit hh:mm“, Preis; darunter der 12-Uhr-Hinweis (§9.5) und „Stand hh:mm ·
    E-Control“. Link „Alle Preise“ → `/prices`.
-4. **Letzte Tankvorgänge** (Tabelle, ab 640 px; darunter Karten): die letzten 5 Einträge des
+4. **Letzte Tankvorgänge** (Tabelle, ab 640 px; darunter Liste; ein Klick öffnet den Eintrag): die letzten 5 Einträge des
    Fahrzeugs: Datum + Uhrzeit, Tankstelle (oder „Kanister“, oder `–`), Menge, €/l, Betrag,
    l/100 km, ggü. Bestpreis (§7.6). Link „Zum Tankbuch“.
-5. Leerzustände wie v1 (kein Fahrzeug / keine Einträge). Ohne Preisdaten: Hinweis „Noch keine
-   Preisdaten – der Poller sammelt ab dem ersten Lauf.“
+5. Leerzustände wie v1 (kein Fahrzeug / keine Einträge). Ohne Preisdaten: Hinweis,
+   dass sie mit dem ersten Abruf kommen.
 
 ### 9.2 Tankbuch (`/log`)
 
-Alle Einträge des aktiven Fahrzeugs, Sortierung wie v1 §9.2 (absteigend, stabil). Oben die
-v1-Gesamtkachel (Summen + Durchschnitte + Stichprobenhinweis).
+Alle Einträge des aktiven Fahrzeugs, Sortierung wie v1 §9.2 (absteigend, stabil), als Liste ohne Boxen,
+gruppiert nach Jahren mit der Summe der Kosten je Jahr. Oben steht die Gesamtzeile (Summen +
+Durchschnitte + Stichprobenhinweis) in denselben Spalten wie die Einträge.
 
-Eintragskarte (max. Inhaltsbreite 760 px, ab 1024 px zweispaltiges Raster):
-
-```
-Mo, 7. Dezember · 07:12                       [Marker]  ⋮
-OMV · Haagerstraße 38a, Steyr            (oder „Kanister“, Altbestand: nichts)
-915 km          48,62 l          74,34 €
-5,31 l/100km    8,12 €/100km     1,529 €/l      +3,0 ct ggü. Bestpreis
-```
-
-Marker, ⋮-Menü (Bearbeiten, Löschen mit Widerrufen), Leerzustände wie v1. Die Zeile
-„ggü. Bestpreis“ nur, wenn §7.6 einen Wert liefert.
+Spalten ab 1024 px: Datum und Uhrzeit · Tankstelle (oder „Kanister“, Altbestand: nichts) · km · Menge ·
+Verbrauch · €/l · Betrag; ab 1360 px dazu €/100 km und Abstand zum Bestpreis (nur, wenn §7.6 einen
+Wert liefert). Darunter stehen die Werte unter dem Namen, der Betrag rechts. Einträge außerhalb der
+Durchschnitte tragen „zählt nicht zum Ø“. Ein Klick auf die Zeile öffnet den Eintrag, gelöscht wird
+dort.
 
 ### 9.3 Eintrag (`/entry/new`, `/entry/:id`)
 
-Entspricht dem Artboard „Handy – Tanken eintragen“. Felder in dieser Reihenfolge:
+Felder in dieser Reihenfolge:
 
 1. **Fahrzeug** — nur sichtbar, wenn es mehr als ein nicht archiviertes Fahrzeug gibt;
    vorbelegt mit dem aktiven.
@@ -619,16 +618,17 @@ Entspricht dem Artboard „Handy – Tanken eintragen“. Felder in dieser Reihe
    sonst gilt `energyTypes[0]`.
 6. **Gefahrene km**, **Menge** (Label mit Einheit, z. B. „Liter“), **Betrag €** — Validierung und
    0-Wert-Regel wie v1 §9.3. Am Handy drei Felder nebeneinander, Zahlen in Space Grotesk.
-7. **Vollgetankt**, **In Statistik aufnehmen** — Schalter, Defaults wie v1.
-8. **Notiz** — optional.
-9. **Berechnet** (nur Anzeige): bezahlt pro Einheit (§7.1); „Gemeldet bei E-Control (hh:mm)“ mit
+7. **Berechnet** (nur Anzeige): bezahlt pro Einheit (§7.1); „Gemeldet bei E-Control (hh:mm)“ mit
    dem Preis der gewählten Tankstelle zu diesem Zeitpunkt (§7.3) und der Differenz in ct bzw.
    „passt“, oder Untergrenze, oder „kein Preis bekannt“; Verbrauch dieser Füllung.
-10. **Speichern** — unten angeheftet, erster Klick speichert (v1-Regel).
+8. **Vollgetankt**, **In Statistik aufnehmen** — Ankreuzfelder, Defaults wie v1.
+9. **Notiz** — optional.
+10. **Speichern** — am Handy unten angeheftet, erster Klick speichert (v1-Regel). Beim Bearbeiten steht
+    links **Löschen**.
 
-### 9.4 Tankstellen-Auswahl (Overlay)
+### 9.4 Tankstellen-Auswahl (Fenster)
 
-Am Handy Blatt von unten (volle Höhe), ab 1024 px Dialog (480 px).
+Am Handy Blatt von unten, ab 640 px Fenster in der Mitte.
 
 - Suchfeld oben (Name, Straße, Ort; ohne Groß-/Kleinschreibung, Umlaute tolerant).
 - Abschnitt **Meine Tankstellen**: aus den eigenen Einträgen (alle Fahrzeuge), sortiert nach
@@ -645,14 +645,15 @@ Am Handy Blatt von unten (volle Höhe), ab 1024 px Dialog (480 px).
 
 ### 9.5 Preise am Arbeitsweg (`/prices`)
 
-Entspricht den Artboards „Handy – Preise am Arbeitsweg“ und „Handy – Tankstellen-Karte“.
+Eine große Fläche nach `DESIGN.md`: Die Karte füllt das Fenster, links daneben steht ab 1024 px die
+Liste. Am Handy schaltet man zwischen **Liste** (zuerst) und **Karte** um.
 
 - Kopf: Titel; Sorte als Text („Diesel“; ein Sorten-Schalter erscheint erst, wenn ein **nicht
   archiviertes** Fahrzeug einen anderen Energieträger hat **und** der Poller diese Sorte abfragt); Umschalter **Liste | Karte** (in der URL: `?view=map`);
   Knopf **In meiner Nähe**.
-- **Hero-Karte „Jetzt am günstigsten“**: günstigste Arbeitsweg-Tankstelle mit exaktem Preis,
-  „gesenkt/erhöht um hh:mm“, Treppen-Verlauf des heutigen Tages (ECharts, Stufenlinie, dazu
-  gestrichelt der Tagesverlauf der Stamm-Tankstelle), darunter „x,x ct unter deiner
+- **„Jetzt am günstigsten“** oben in der Liste: günstigste Arbeitsweg-Tankstelle mit exaktem Preis,
+  „gesenkt/erhöht: hh:mm“, Verlauf des heutigen Tages als Linie in Stufen, dazu der
+  Tagesverlauf der Stamm-Tankstelle, darunter „x,x ct unter deiner
   Stamm-Tankstelle · ≈ y,yy € bei z l“ (z = §7.8; entfällt ohne Stamm-Tankstelle oder Menge).
 - **Liste** aller Arbeitsweg-Tankstellen: zuerst exakte Preise aufsteigend, dann Untergrenzen
   aufsteigend, dann „kein Preis“. Je Zeile Name (+ Badge „Stamm“), Ort/Straße, „seit hh:mm“
@@ -669,10 +670,9 @@ Entspricht den Artboards „Handy – Preise am Arbeitsweg“ und „Handy – T
   nicht. Kacheln werden **nicht** vom Service Worker zwischengespeichert. Pins sind Preis-Pillen:
   günstigste(r) Preis(e) in `--accent` mit `--on-accent`, andere grau, Untergrenzen gestrichelt
   mit „≥“, ausgewählte mit Ring. Startausschnitt: alle Arbeitsweg-Tankstellen.
-- **Details** (Overlay; Handy: Blatt von unten über der Karte bzw. Liste; ≥ 1280 px: eigene
-  mittlere Spalte zwischen Liste und Karte; 1024–1279 px: Panel über der Karte): Name, Adresse,
+- **Details** (Handy: Blatt von unten; ab 1024 px: Feld über der Karte, direkt neben der Liste): Name, Adresse,
   Preis bzw. Untergrenze mit Stand, Badge geöffnet/geschlossen, aufklappbare Öffnungszeiten
-  (Tage in Wochenreihenfolge, `FE` als „Feiertag“), Zahlungsarten als Chips (Bargeld,
+  (Tage in Wochenreihenfolge, `FE` als „Feiertag“), Zahlungsarten (Bargeld,
   Bankomatkarte, Kreditkarte, `others` als Text), Infos (Bedienung, Selbstbedienung,
   Automat), Kontakt. Knöpfe: **Anrufen** (`tel:`), **Route**
   (`https://www.google.com/maps/dir/?api=1&destination=<lat>,<lon>`), **Hier getankt**
@@ -689,32 +689,34 @@ ECharts, Zeitraum-Chips: 12 Monate · dieses Jahr · Gesamt.
    (Rohmetriken alle Einträge, abgeleitete nur `countInStats`, Lücken statt Nullen, Datumsachse).
 2. **Wo ich tanke** — Balken je Tankstelle: Anzahl Tankungen und Menge (Umschalter); Einträge
    ohne Tankstelle werden nicht gezeigt, aber als „n Einträge ohne Tankstelle“ genannt.
-3. **Preisverlauf am Arbeitsweg** — Stufenlinien aus `price_changes`, standardmäßig die
-   Stamm-Tankstelle und die 3 im Zeitraum am häufigsten günstigsten; Auswahl per Legende.
-4. **Bezahlt vs. Bestpreis** — je Eintrag mit Zeitpunkt die Differenz in ct (§7.6) als Balken,
+3. **Preise am Arbeitsweg** — Linien in Stufen aus `price_changes`, eigener Zeitraum (Heute, 7 Tage,
+   30 Tage, 12 Monate, Alles), höchstens **4** Tankstellen gleichzeitig: standardmäßig
+   Stamm-Tankstelle, Favoriten, dann die am längsten günstigsten; Auswahl über Chips, eine fünfte
+   ersetzt die zuerst gewählte.
+4. **Bezahlt und Bestpreis** — je Eintrag mit Zeitpunkt die Differenz in ct (§7.6) als Säule über oder
+   unter der Nulllinie,
    dazu die Summe „Mehrkosten ggü. Bestpreis: x,xx €“ (= Σ diffMilli × quantity, in Cent
    gerundet). Nur Einträge, für die §7.6 einen Wert hat; sonst Leerzustand mit Erklärung.
 
-Chart-Farben kommen aus den CSS-Variablen (beim Start und bei jedem Theme-Wechsel gelesen).
-ECharts zeichnet auf Canvas: Farben, die `color-mix()` enthalten, vorher in `rgba()` umrechnen.
-Jeder Chart hat eine textliche Zusammenfassung für Screenreader.
+Farben, Hinweise beim Zeigen und die Tabelle für Screenreader bringen die gemeinsamen Diagramme mit.
 
 ### 9.7 Fahrzeuge (`/cars`)
 
-Liste wie v1 §9.5, zusätzlich Abschnitt **Archiviert** (eingeklappt, mit Anzahl). Dialog
+Tabelle mit Antrieb, Energieträger, Einträgen, Kilometern, Verbrauch und Kosten (am Handy eine Liste),
+zusätzlich **Archiviert** (eingeklappt, mit Anzahl). Ein Klick auf den Namen öffnet das Tankbuch. Fenster
 „Fahrzeug bearbeiten“: Name, **Antrieb** (Verbrenner, Hybrid), **Energieträger** (Diesel,
-Benzin), Standardfahrzeug, **Archiviert**. Energieträger-Änderung → Rückfrage aus §4.1, als
-zweiter Schritt **im selben Dialog**.
+Benzin), Standardfahrzeug, **Archiviert**. Energieträger-Änderung → Rückfrage aus §4.1 in
+einem Fenster darüber.
 Archivierte Fahrzeuge: nicht im Umschalter, nicht im Formular; ihr Tankbuch und ihre Statistik
 öffnen sich über die Fahrzeugliste. Löschen wie v1 (mit Bestätigung).
 
-### 9.8 Einstellungen (`/settings`)
+### 9.8 Einstellungen (`/einstellungen`)
 
-1. **Darstellung:** Hell · Dunkel · System (Segmentschalter).
-2. **Daten:** Export (v2), Import (v1/v2/Referenz), App-Version, Anzahl Fahrzeuge/Einträge. Der
+1. **Darstellung:** Design (pro Gerät), Akzentfarbe und Sprache (pro Person).
+2. **Daten:** Export (v2), Import (v1/v2/Referenz), Anzahl Fahrzeuge/Einträge. Der
    v1-Hinweis „Export ist das einzige Backup“ entfällt (Server-Sync + Server-Backups); stattdessen
    „Zuletzt exportiert: …“.
-3. **Preisdaten:** Poller-Status (an/aus, letzter Lauf, Ergebnis, Tankstellen mit aktuellem
+3. **Preise**, je Thema eine Box: Poller-Status (an/aus, letzter Lauf, Ergebnis, Tankstellen mit aktuellem
    Preis), **Tankstellen am Arbeitsweg** (Liste mit Entfernen; Hinzufügen aus bekannten
    Tankstellen oder über „In meiner Nähe“), **Abfragepunkte** (Liste mit Bezeichnung,
    Koordinaten, aktiv-Schalter, Löschen; Hinzufügen über aktuellen Standort oder
@@ -724,64 +726,21 @@ Archivierte Fahrzeuge: nicht im Umschalter, nicht im Formular; ihr Tankbuch und 
 
 ## 10. Design
 
-### 10.1 Tokens (`src/styles/tokens.css`)
+### 10.1 Farben, Schrift, Maße
 
-Alle Farben **nur** hier, als CSS-Variablen; in Komponenten keine Hex-Werte (per grep prüfbar).
-Ausnahmen: Manifest in `vite.config.ts` und der initiale `<meta name="theme-color">` in
-`index.html` (beide `#0a0a0b`).
-`<html data-theme="dark|light">` wird aus `settings.themeMode` (+ `prefers-color-scheme` bei
-„System“) gesetzt. Die Default-Einstellung bleibt `themeMode: 'system'`; die CSS-Werte ohne
-`data-theme` (vor dem Laden) sind die dunklen. `<meta name="theme-color">` = `--bg`.
-`--accent` ist **nie** Textfarbe auf `--bg`/`--surface` (im hellen Theme zu wenig Kontrast);
-für Text gilt `--accent-text`. `--accent` nur für Flächen, Rahmen, Pins, Linien.
+Es gilt `DESIGN.md` im Repo `App-Design`, Abschnitt 2. Hier nur, was dieser App gehört:
 
-| Token | dunkel | hell | Verwendung |
-|---|---|---|---|
-| `--bg` | `#0a0a0b` | `#f4f5f7` | Seitenhintergrund |
-| `--sidebar` | `#111113` | `#ffffff` | Sidebar, Kopfzeile |
-| `--surface` | `#141416` | `#ffffff` | Karten, Kacheln |
-| `--surface-2` | `#1c1c1f` | `#eef0f3` | Segmentschalter, Eingabe-Hinweise, Chips |
-| `--surface-3` | `#2a2a2e` | `#e2e5ea` | aktives Segment, Fortschrittsbalken-Grund |
-| `--input` | `#17171a` | `#ffffff` | Eingabefelder |
-| `--border` | `rgba(255,255,255,.08)` | `rgba(10,10,11,.10)` | Karten |
-| `--border-strong` | `rgba(255,255,255,.16)` | `rgba(10,10,11,.18)` | Eingaben, Sekundärknöpfe |
-| `--ink` | `#f7f7f8` | `#111113` | Text |
-| `--ink-2` | `#a1a1aa` | `#52525b` | Nebentext, Labels |
-| `--ink-3` | `#8b8b94` | `#6b6b76` | Hinweise, Achsen |
-| `--accent` | `#12c4ee` | `#0794bf` | Hauptaktion, aktive Elemente, günstigster Preis |
-| `--accent-text` | `#12c4ee` | `#066f8f` | Akzent als Text auf `--surface`/`--bg` |
-| `--accent-soft` | `rgba(18,196,238,.12)` | `rgba(7,148,191,.12)` | aktiver Menüpunkt, Badges |
-| `--on-accent` | `#04161c` | `#04161c` | Text auf `--accent` |
-| `--good` | `#34d399` | `#0f7a55` | Preis gesenkt, „passt“, Bestpreis |
-| `--warn` | `#fbbf24` | `#9a5b00` | Preis erhöht, über Bestpreis |
-| `--danger` | `#f87171` | `#b42318` | Fehler, Löschen |
-| `--shadow` | `0 8px 24px rgba(0,0,0,.45)` | `0 8px 24px rgba(16,24,40,.12)` | FAB, Blätter, Dialoge |
-
-Ein Unit-Test liest `tokens.css` (einfacher Parser für `--name: #hex`) und prüft für **beide**
-Themes mindestens 4,5 : 1 (WCAG AA) für: `--ink`, `--ink-2`, `--ink-3` und `--accent-text` auf
-`--bg` und `--surface`; `--on-accent` auf `--accent`; `--good`, `--warn`, `--danger` auf
-`--surface`. Schlägt er fehl, ist der Token falsch, nicht der Test.
-
-### 10.2 Schrift und Maße
-
-- Text: Inter (400/500/600/700), Grundgröße 14 px, Zeilenhöhe 1,45.
-- Überschriften und **alle Zahlen** (Kennzahlen, Preise, Eingabefelder für Zahlen): Space
-  Grotesk (500/600/700), `font-variant-numeric: tabular-nums`.
-- Kleine technische Labels (Rang, Zeitachse, Kilometer im Verlauf): IBM Plex Mono.
-- Radien: Chips/Badges 4–6 px, Kacheln/Karten 8 px, Blätter/Hero 10 px, Blatt oben 16 px,
-  Pillen 999 px. FAB 52 px hoch, Radius 14 px.
-- Abstände: Seitenrand 16 px (Handy) / 28–32 px (Desktop); Abstand zwischen Karten 12–14 px.
-- Breakpoints: **640 px** (Tabellen statt Karten), **1024 px** (Sidebar statt Drawer),
-  **1280 px** (dritte Spalte auf der Preise-Seite). Klickflächen mindestens 44 px.
-- Icons: Lucide, Strichstärke 2, 16–22 px.
-- `prefers-reduced-motion` respektieren (keine Einblend-Animationen).
+- Standardakzent Cyan `#12c4ee` (`src/styles/accent.css`), Zeichen Zapfsäule (`src/mark.ts`). Nach
+  einer Änderung `npm run favicon` und `npm run icons`.
+- Günstiger ist grün, teurer gelb, immer mit Vorzeichen oder Wort.
+- **Karte:** günstigste Pins im Akzent, Untergrenzen gestrichelt mit „≥“, die gewählte mit Ring. Im
+  dunklen Design dunkelt ein CSS-Filter die Kacheln ab, nicht die Pins.
 
 ### 10.3 Formatierung
 
-v1 §8 gilt unverändert (de-AT, Jänner, €/l mit 3 Dezimalen, Tausenderpunkt, **kein Leerzeichen
-zwischen Zahl und Einheit** bei allen Kennzahlen mit `MetricValue`, `–` für fehlende Werte).
-Ausnahme: die neuen Kurzangaben unten (ct-Differenz, Untergrenze) stehen mit normalem
-Leerzeichen, wie im Canvas. Neu:
+v1 §8 gilt weiter (de-AT, Jänner, €/l mit 3 Dezimalen, Tausenderpunkt, `–` für fehlende Werte), aber
+seit 29.12.2026 **mit** Leerzeichen zwischen Zahl und Einheit: `5,57 l/100 km`. Englisch: britische
+Schreibweise (`26,652`, `7 December`, `€1.625/l`). Neu:
 
 | Größe | Format | Beispiel |
 |---|---|---|
@@ -791,19 +750,18 @@ Leerzeichen, wie im Canvas. Neu:
 | Uhrzeit | `HH:MM` | `07:24` |
 | Datum mit Wochentag | `EEE, d. MMMM` (de-AT) | `Mo, 7. Dezember` |
 
-### 10.4 `MetricValue`
+### 10.4 Kennzahlen
 
-Die Komponente bleibt (Wert + direkt angeklebte Einheit, gemeinsame Grundlinie, kein
-Leerzeichen, `–` bei `null`). Neu nur die Optik: Wert in Space Grotesk 600, Einheit in Inter
-500 mit 0,55 × Wertgröße in `--ink-2`. Zwei Größen erlaubt: `md` (20 px, Karten) und `lg`
-(28 px, Kennzahl-Kacheln).
+`MetricValue` ist entfallen. Kennzahlen zeigt der gemeinsame Baustein `StatTile` mit kleinerer Einheit.
 
 ---
 
 ## 11. PWA und Deployment
 
-- `base` bleibt `/Spritverbrauch/`, Router bleibt im Hash-Modus.
-- Manifest: `theme_color` und `background_color` `#0a0a0b`; Name/Icons unverändert.
+- `base` ist im Build `/Spritverbrauch/` (`scripts/build.config.ts`). Der Router läuft ohne `#`, der Hub
+  liefert für jede Adresse unter dem Pfad die `index.html`.
+- Manifest: `theme_color` und `background_color` `#0a0a0b`; Icons aus dem Zeichen der App. Eine neue
+  Version lädt nur, während niemand hinsieht, und nie unter einem offenen Formular weg.
 - Service Worker: App-Shell und Schriften vorab cachen (woff2 statt der MDI-Schrift);
   **keine** Kartenkacheln und **keine** `/api/`-Antworten cachen.
 - Geolocation braucht einen sicheren Kontext: über den Hub (`https://dashboard.jb.cptr.at`)
@@ -831,12 +789,15 @@ Leerzeichen, `–` bei `null`). Neu nur die Optik: Wert in Space Grotesk 600, Ei
   „erasable“ TypeScript (keine `enum`, `namespace`, Parameter-Properties); `tsconfig.json`
   bekommt dafür `allowImportingTsExtensions: true`. Der Client importiert aus `server/shared/`
   nur Typen und pure Funktionen, nie Server-Code mit Node-Imports.
-- Tests: Vitest-`include` um `server/**/*.spec.ts` erweitern. Keine Netzwerkzugriffe in Tests;
-  E-Control-Antworten als Fixtures.
+- `shared/` (ohne `server/`) gehört zu den gemeinsamen Teilen aus `App-Design`. Der Server importiert
+  daraus höchstens Typen, weil der Deploy nur `server/` ausliefert.
+- Tests des Servers liegen in `test/`, damit sie nicht mit ausgeliefert werden. Keine Netzwerkzugriffe
+  in Tests; E-Control-Antworten als Fixtures in `test/fixtures/`.
 - Die Fixture `src/domain/__fixtures__/backup-reference.json` bleibt unverändert; die
   Erwartungswerte aus v1 §12 gelten weiter (nach Migration identisch).
-- Alle UI-Texte weiter in `src/strings.ts`, Deutsch. Code, Kommentare, Commits Englisch.
-- Keine Hex-Farben außerhalb von `tokens.css`.
+- Alle UI-Texte in `src/i18n/de.ts` und `en.ts` mit denselben Schlüsseln. Code, Kommentare, Commits
+  Englisch.
+- Keine Farbwerte in Komponenten.
 - Commits nur, wenn Julian es sagt; nie pushen ohne Auftrag.
 
 ---
@@ -860,6 +821,9 @@ Julian melden** und erst nach seinem OK weitermachen, außer er sagt „durchzie
 | 8 | **Dev-Server für Julian** (siehe unten) | Julian kann sofort testen |
 
 ### Subtask 8 — Dev-Server starten und Port melden
+
+> Umgesetzt am 10.12.2026. Befehle und Dateien haben sich mit dem Redesign geändert, siehe
+> `CLAUDE.md` („Commands“).
 
 Ziel: Julian testet die App am PC über VS Code Remote-SSH (Port-Weiterleitung), mit einer
 **Kopie** seiner echten Daten, ohne die Produktion zu berühren.

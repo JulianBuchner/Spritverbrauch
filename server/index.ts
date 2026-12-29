@@ -25,8 +25,8 @@
  * Server sync is outside SPEC v1 ("Nicht in v1", section 13/14); Julian granted
  * an explicit exception on 2026-10-25 for this backend and the IndexedDB copy.
  *
- * Document store routes: server/docs.ts. Price API routes: server/price-api.ts. The poller (server/poller.ts) runs in this
- * process when POLLER=on (default off).
+ * Document store routes: server/docs.ts. Price API routes: server/price-api.ts. Settings per person:
+ * server/settings.ts. The poller (server/poller.ts) runs in this process when POLLER=on (default off).
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
@@ -36,6 +36,7 @@ import { send, sendError } from './http.ts'
 import { createNearby } from './nearby.ts'
 import { REQUEST_TIMEOUT_MS, startPoller, type Poller } from './poller.ts'
 import { handlePriceApi, type PriceApiContext } from './price-api.ts'
+import { handleSettings } from './settings.ts'
 import { routeStationIds } from './store.ts'
 
 // ---- CONFIG (adjust per app) ------------------------------------------------
@@ -73,6 +74,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   if (await handlePriceApi(priceApi, req, res, url)) return
 
+  if (await handleSettings(db, req, res, url)) return
   if (await handleDocs(req, res, url)) return
   sendError(res, 404, 'not_found')
 }

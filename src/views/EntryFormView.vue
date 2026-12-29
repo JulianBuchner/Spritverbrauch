@@ -1,600 +1,555 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
-import { ChevronRight, MapPin, X } from 'lucide-vue-next'
+/**
+ * Entry form (SPEC-v2 9.3), new (`?station=<id>` from "Hier getankt") or for an existing entry. Narrow
+ * and centred. Saving and going back lead to the page it was opened from.
+ */
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
+import type { FieldError } from '@shared/base'
 import { entryInstant, isValidTime } from '../../server/shared/time.ts'
-import {
-  formatLPer100,
-  formatMinPrice,
-  formatCtDiff,
-  formatPriceMilli,
-  todayLocalDate,
-} from '../domain/format'
+import BestDiff from '@/components/entry/BestDiff.vue'
+import StationPicker from '@/components/entry/StationPicker.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import FormField from '@/components/ui/FormField.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import SegmentedControl from '@/components/ui/SegmentedControl.vue'
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
+import { fuelOf } from '@/data/usePriceData'
+import { ENERGY } from '@/domain/energy'
+import { todayLocalDate } from '@/domain/format'
+import { newId } from '@/domain/id'
 import {
   costCentsToInput,
   litersToInput,
   parseCostInput,
   parseLitersInput,
   parseTripKmInput,
-} from '../domain/parse'
-import { newId } from '../domain/id'
-import { ENERGY } from '../domain/energy'
-import { matchingStations, paidMilli, stationPreselection } from '../domain/prices'
-import { reportedPrice } from '../domain/priceHistory'
-import { entryStationOf, recentStations, stationKey } from '../domain/stations'
-import type { Entry, EntrySource, EntryStation, EnergyType } from '../domain/types'
-import { useAppStore } from '../store/app'
-import { usePriceStore } from '../store/prices'
-import { useAppHistory } from '../navigation/useAppHistory'
-import { fuelOf } from '../composables/usePriceData'
-import { strings } from '../strings'
-import PageLayout from '../components/shell/PageLayout.vue'
-import UiDialog from '../components/ui/UiDialog.vue'
-import UiSegmented from '../components/ui/UiSegmented.vue'
-import UiToggle from '../components/ui/UiToggle.vue'
-import StationPicker from '../components/StationPicker.vue'
+} from '@/domain/parse'
+import { reportedPrice } from '@/domain/priceHistory'
+import { matchingStations, paidMilli, stationPreselection } from '@/domain/prices'
+import { entryStationOf, recentStations, stationKey } from '@/domain/stations'
+import type { Entry, EntrySource, EntryStation } from '@/domain/types'
+import { t } from '@/i18n'
+import { lPer100, minPrice, pricePerLiter, typed } from '@/lib/format'
+import { leaveForm } from '@/navigation/appHistory'
+import { goBack } from '@/router'
+import { useAppStore } from '@/stores/app'
+import { usePriceStore } from '@/stores/prices'
+import { useUiStore } from '@/stores/ui'
 
-// Entry form (SPEC-v2 9.3) for /entry/new (?station=<id>) and /entry/:id.
+const props = defineProps<{
+  id?: string
+  /** E-Control id of the station to start with. */
+  stationId?: number | null
+}>()
+
 const store = useAppStore()
 const prices = usePriceStore()
-const history = useAppHistory()
-const route = useRoute()
+const ui = useUiStore()
 
-const routeId = typeof route.params.id === 'string' ? route.params.id : null
-const edited = routeId ? (store.database.entries.find((e) => e.id === routeId) ?? null) : null
-const isEdit = edited !== null
+/** As it was when the form opened: a change from another device must not overwrite the typing. */
+const entry = props.id ? (store.database.entries.find((e) => e.id === props.id) ?? null) : null
 
 const activeCars = computed(() => store.carsByPosition.filter((car) => !car.archived))
+/** An entry of an archived car keeps its car. */
+const carOptions = computed(() =>
+  store.carsByPosition.filter((car) => !car.archived || car.id === entry?.carId),
+)
 
-// Unreachable through the UI (unknown id, or no car to book on): leave like back.
-if ((routeId && !edited) || (!edited && activeCars.value.length === 0)) {
-  void history.leavePage()
-}
-
-function initialCarId(): string {
-  if (edited) return edited.carId
-  const active = store.activeCar
-  if (active && !active.archived) return active.id
+function firstCarId(): string {
+  if (entry) return entry.carId
+  const { activeCar } = store
+  if (activeCar && !activeCar.archived) return activeCar.id
   return store.defaultCarId ?? activeCars.value[0]?.id ?? ''
 }
 
-function nowHHMM(): string {
-  const d = new Date()
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+function timeNow(): string {
+  const now = new Date()
+  return [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
 }
 
-const carId = ref(initialCarId())
-const car = computed(() => store.database.cars.find((c) => c.id === carId.value) ?? null)
-const date = ref(edited?.date ?? todayLocalDate())
-const time = ref(edited ? (edited.time ?? '') : nowHHMM())
-const source = ref<EntrySource>(edited?.source ?? 'station')
-const energyType = ref<EnergyType>(edited?.energyType ?? car.value?.energyTypes[0] ?? 'diesel')
-const kmInput = ref(edited ? String(edited.tripKm) : '')
-const quantityInput = ref(edited ? litersToInput(edited.quantity) : '')
-const costInput = ref(edited ? costCentsToInput(edited.costCents) : '')
-const isFull = ref(edited?.isFull ?? true)
-const countInStats = ref(edited?.countInStats ?? true)
-const note = ref(edited?.note ?? '')
-
-// The car field lists active cars; an edited entry of an archived car keeps its car.
-const carOptions = computed(() =>
-  store.carsByPosition.filter((c) => !c.archived || c.id === edited?.carId),
-)
-const showCarField = computed(() => activeCars.value.length > 1)
-
-// A new car brings its main energy type (an edited entry keeps its own until the car changes).
-watch(carId, () => {
-  if (car.value) energyType.value = car.value.energyTypes[0]
+const form = reactive({
+  carId: firstCarId(),
+  date: entry?.date ?? todayLocalDate(),
+  time: entry ? (entry.time ?? '') : timeNow(),
+  source: entry?.source ?? ('station' as EntrySource),
+  km: entry ? String(entry.tripKm) : '',
+  quantity: entry ? typed(litersToInput(entry.quantity)) : '',
+  cost: entry ? typed(costCentsToInput(entry.costCents)) : '',
+  isFull: entry?.isFull ?? true,
+  countInStats: entry?.countInStats ?? true,
+  note: entry?.note ?? '',
 })
-const showEnergyField = computed(() => (car.value?.energyTypes.length ?? 0) > 1)
-const unit = computed(() => ENERGY[energyType.value].unit)
-const fuel = computed(() => fuelOf(energyType.value))
-
-// ---- parsing and validation (v1 9.3) -------------------------------------------
-const parsedKm = computed(() => parseTripKmInput(kmInput.value))
-const parsedQuantity = computed(() => parseLitersInput(quantityInput.value))
-const parsedCost = computed(() => parseCostInput(costInput.value))
-const timeValue = computed(() => (isValidTime(time.value) ? time.value : null))
-const attempted = ref(false)
-
-function fieldError(raw: string, parsed: number | null, invalid: string): string | null {
-  if (!attempted.value || parsed !== null) return null
-  return raw.trim() === '' ? strings.errorRequired : invalid
-}
-const kmError = computed(() => fieldError(kmInput.value, parsedKm.value, strings.errorInteger))
-const quantityError = computed(() =>
-  fieldError(quantityInput.value, parsedQuantity.value, strings.errorDecimal),
+const car = computed(() => store.database.cars.find((c) => c.id === form.carId) ?? null)
+const energy = ref(entry?.energyType ?? car.value?.energyTypes[0] ?? 'diesel')
+// Another car brings its own energy type.
+watch(
+  () => form.carId,
+  () => {
+    if (car.value) energy.value = car.value.energyTypes[0]
+  },
 )
-const costError = computed(() => fieldError(costInput.value, parsedCost.value, strings.errorDecimal))
-const dateError = computed(() => (attempted.value && date.value === '' ? strings.errorDate : null))
+const unit = computed(() => ENERGY[energy.value].unit)
+const fuel = computed(() => fuelOf(energy.value))
 
-// A zero suggests countInStats = false once per field, on blur (v1 9.3).
-const zeroHintShown = ref(false)
-const zeroSuggestionUsed = { km: false, quantity: false, cost: false }
-function suggestExcludeOnBlur(field: keyof typeof zeroSuggestionUsed) {
-  const parsed = { km: parsedKm, quantity: parsedQuantity, cost: parsedCost }[field]
-  if (parsed.value !== 0 || zeroSuggestionUsed[field]) return
-  zeroSuggestionUsed[field] = true
-  if (!countInStats.value) return
-  countInStats.value = false
-  zeroHintShown.value = true
+/* ---- What was typed ---- */
+
+const tripKm = computed(() => parseTripKmInput(form.km))
+const amount = computed(() => parseLitersInput(form.quantity))
+const costCents = computed(() => parseCostInput(form.cost))
+const time = computed(() => (isValidTime(form.time) ? form.time : null))
+
+const tried = ref(false)
+const errorOf = (text: string, value: number | null, wrong: FieldError) =>
+  !tried.value || value !== null ? undefined : text.trim() ? wrong : 'required'
+const errors = computed(() => ({
+  date: tried.value && !form.date ? ('required' as const) : undefined,
+  km: errorOf(form.km, tripKm.value, 'whole_number'),
+  quantity: errorOf(form.quantity, amount.value, 'number'),
+  cost: errorOf(form.cost, costCents.value, 'number'),
+}))
+
+/* ---- Suggestions for "In Statistik aufnehmen" ---- */
+
+/** Why it was switched off just now. */
+const hint = ref<'zero' | 'canister' | null>(null)
+const zeroSeen = new Set<string>()
+
+/** A 0 suggests it once per field, when the field is left (v1 9.3). */
+function onLeave(field: 'km' | 'quantity' | 'cost') {
+  const value = { km: tripKm, quantity: amount, cost: costCents }[field].value
+  if (value !== 0 || zeroSeen.has(field)) return
+  zeroSeen.add(field)
+  if (!form.countInStats) return
+  form.countInStats = false
+  hint.value = 'zero'
 }
 
-// Canister switches countInStats off once, on the first change (SPEC-v2 9.3).
-const canisterSuggestionUsed = ref(isEdit)
-const canisterHintShown = ref(false)
-watch(source, (value) => {
-  if (value !== 'canister' || canisterSuggestionUsed.value) return
-  canisterSuggestionUsed.value = true
-  if (countInStats.value) {
-    countInStats.value = false
-    canisterHintShown.value = true
-  }
-})
+/** A canister does it once, at the first change (SPEC-v2 9.3). */
+let canisterSeen = entry !== null
+watch(
+  () => form.source,
+  (source) => {
+    if (source !== 'canister' || canisterSeen) return
+    canisterSeen = true
+    if (!form.countInStats) return
+    form.countInStats = false
+    hint.value = 'canister'
+  },
+)
 
-// ---- price data ------------------------------------------------------------------
-const instant = computed(() => (date.value ? entryInstant(date.value, timeValue.value) : null))
+/* ---- Prices of the moment ---- */
+
+const instant = computed(() => (form.date ? entryInstant(form.date, time.value) : null))
 const paid = computed(() =>
-  parsedQuantity.value !== null && parsedCost.value !== null
-    ? paidMilli(parsedCost.value, parsedQuantity.value)
+  amount.value !== null && costCents.value !== null
+    ? paidMilli(costCents.value, amount.value)
     : null,
 )
 const current = computed(() => (fuel.value ? prices.currentOf(fuel.value).data : null))
-const historyData = computed(() => (fuel.value ? prices.historyOf(fuel.value).data : null))
-
+const changes = computed(() =>
+  fuel.value ? (prices.historyOf(fuel.value).data?.byStation ?? null) : null,
+)
 watch(
   [fuel, instant],
-  ([f, t]) => {
-    if (!f) return
-    void prices.loadCurrent(f)
-    if (t !== null) void prices.ensureHistory(f, t)
+  ([type, at]) => {
+    if (!type) return
+    void prices.loadCurrent(type)
+    if (at !== null) void prices.ensureHistory(type, at)
   },
   { immediate: true },
 )
 
-// ---- station (7.5) ---------------------------------------------------------------
-const userStation = ref<EntryStation | null>(edited?.station ?? null)
+/* ---- Station (SPEC-v2 7.5) ---- */
+
+/** Shallow, because `plain` below compares it with the station of the address itself. */
+const chosen = shallowRef<EntryStation | null>(entry?.station ?? null)
 const lastUsed = computed(() =>
-  isEdit ? null : (recentStations(store.database.entries, 1)[0]?.station ?? null),
+  entry ? null : (recentStations(store.database.entries, 1)[0]?.station ?? null),
 )
 const matches = computed<EntryStation[]>(() => {
-  const data = historyData.value
-  const t = instant.value
-  if (!data || t === null || paid.value === null || !current.value) return []
+  if (!changes.value || instant.value === null || paid.value === null || !current.value) return []
   const byId = new Map(current.value.stations.map((s) => [s.id, s]))
-  return matchingStations(data.byStation, data.byStation.keys(), t, paid.value)
-    .map((id) => byId.get(id))
-    .filter((s) => s !== undefined)
-    .map((s) => entryStationOf(s))
+  return matchingStations(changes.value, changes.value.keys(), instant.value, paid.value).flatMap(
+    (id) => {
+      const found = byId.get(id)
+      return found ? [entryStationOf(found)] : []
+    },
+  )
 })
 const preselection = computed(() =>
-  stationPreselection({ userChoice: userStation.value, lastUsed: lastUsed.value, matches: matches.value }),
+  stationPreselection({
+    userChoice: chosen.value,
+    lastUsed: lastUsed.value,
+    matches: matches.value,
+  }),
 )
 const station = computed(() => preselection.value.station)
-const chips = computed(() => {
-  if (preselection.value.suggestions.length > 0) {
-    return { label: strings.stationSuggestions, stations: preselection.value.suggestions }
-  }
-  return {
-    label: strings.recentStationsLabel,
-    stations: recentStations(store.database.entries, 3).map((used) => used.station),
-  }
+const suggestions = computed(() => {
+  const several = preselection.value.suggestions
+  return several.length
+    ? { label: t('entry.stationMatches'), stations: several }
+    : {
+        label: t('entry.recentStations'),
+        stations: recentStations(store.database.entries, 3).map((used) => used.station),
+      }
 })
 
-// ?station=<econtrolId> from "Hier getankt" is the user's choice (7.5).
-// It arrives with the price data, so it does not count as an unsaved change.
-const stationParam = typeof route.query.station === 'string' ? Number(route.query.station) : NaN
-let paramStation: EntryStation | null = null
-if (!isEdit && Number.isInteger(stationParam)) {
-  const stopParamWatch = watch(
+// The station of the address counts as chosen. It comes with the prices, so it is no unsaved input.
+let given: EntryStation | null = null
+if (!entry && props.stationId) {
+  watch(
     current,
     (data) => {
-      const found = data?.stations.find((s) => s.id === stationParam)
-      if (found && paramStation === null) {
-        paramStation = entryStationOf(found)
-        userStation.value = paramStation
-        queueMicrotask(() => stopParamWatch())
-      }
+      const found = given ? null : data?.stations.find((s) => s.id === props.stationId)
+      if (found) chosen.value = given = entryStationOf(found)
     },
     { immediate: true },
   )
 }
 
-const pickerOpen = history.overlayModel('station-picker')
-function onPick(picked: EntryStation) {
-  userStation.value = picked
-}
+const picking = ref(false)
 
-// ---- computed section ------------------------------------------------------------
+/* ---- Calculated ---- */
+
 const consumption = computed(() =>
-  parsedKm.value && parsedQuantity.value !== null ? (parsedQuantity.value / parsedKm.value) * 100 : null,
+  tripKm.value && amount.value !== null ? (amount.value / tripKm.value) * 100 : null,
 )
 const reported = computed(() => {
-  const st = station.value
-  const t = instant.value
-  if (source.value !== 'station' || !st || st.econtrolId === null || t === null) return null
-  const changes = historyData.value?.byStation.get(st.econtrolId) ?? []
-  const view = current.value?.stations.find((s) => s.id === st.econtrolId)?.price ?? null
-  return reportedPrice(changes, t, paid.value, view)
+  const id = station.value?.econtrolId ?? null
+  if (form.source !== 'station' || id === null || instant.value === null) return null
+  const view = current.value?.stations.find((s) => s.id === id)?.price ?? null
+  return reportedPrice(changes.value?.get(id) ?? [], instant.value, paid.value, view)
 })
 
-// ---- dirty tracking, save, leave ---------------------------------------------------
-const saved = ref(false)
-function snapshot(): string {
-  return JSON.stringify([
-    carId.value,
-    date.value,
-    time.value,
-    source.value,
-    userStation.value === paramStation ? null : userStation.value,
-    kmInput.value,
-    quantityInput.value,
-    costInput.value,
-    isFull.value,
-    countInStats.value,
-    note.value,
-  ])
-}
-const initialSnapshot = snapshot()
-const isDirty = computed(() => !saved.value && snapshot() !== initialSnapshot)
+/* ---- Saving ---- */
 
-function save() {
-  attempted.value = true
+const plain = () =>
+  JSON.stringify([form, energy.value, chosen.value === given ? null : chosen.value])
+const initial = ref(plain())
+useUnsavedGuard(() => plain() !== initial.value)
+
+const formEl = ref<HTMLFormElement | null>(null)
+
+async function save() {
+  tried.value = true
   if (
-    parsedKm.value === null ||
-    parsedQuantity.value === null ||
-    parsedCost.value === null ||
-    date.value === '' ||
+    tripKm.value === null ||
+    amount.value === null ||
+    costCents.value === null ||
+    !form.date ||
     !car.value
   ) {
+    await nextTick()
+    formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     return
   }
-  const entry: Entry = {
-    id: edited?.id ?? newId(),
-    carId: carId.value,
-    date: date.value,
-    time: timeValue.value,
-    energyType: energyType.value,
-    source: source.value,
-    station: source.value === 'station' ? station.value : null,
-    tripKm: parsedKm.value,
-    quantity: parsedQuantity.value,
-    costCents: parsedCost.value,
-    isFull: isFull.value,
-    countInStats: countInStats.value,
-    note: note.value,
+  const saved: Entry = {
+    id: entry?.id ?? newId(),
+    carId: form.carId,
+    date: form.date,
+    time: time.value,
+    energyType: energy.value,
+    source: form.source,
+    station: form.source === 'station' ? station.value : null,
+    tripKm: tripKm.value,
+    quantity: amount.value,
+    costCents: costCents.value,
+    isFull: form.isFull,
+    countInStats: form.countInStats,
+    note: form.note,
   }
-  if (isEdit) store.updateEntry(entry)
-  else store.addEntry(entry)
-  saved.value = true
-  // Leaves like back; a car chosen in the form becomes the active car (v1 9.3).
-  void history.leavePage(carId.value)
+  if (entry) store.updateEntry(saved)
+  else store.addEntry(saved)
+  initial.value = plain()
+  ui.toast(t('common.saved'), { kind: 'success' })
+  // A car chosen in the form becomes the one on show (v1 9.3).
+  await leaveForm(form.carId)
 }
 
-const leaveDialogOpen = history.overlayModel('discard-entry')
-const confirmedLeave = ref(false)
-onBeforeRouteLeave(() => {
-  if (!isDirty.value || confirmedLeave.value) return true
-  leaveDialogOpen.value = true
-  return false
-})
-function discardAndLeave() {
-  confirmedLeave.value = true
-  void history.leavePage()
+async function remove() {
+  initial.value = plain()
+  await leaveForm()
+  store.deleteEntry(entry!.id)
 }
-
-const sourceOptions = [
-  { value: 'station' as const, label: strings.sourceStation },
-  { value: 'canister' as const, label: strings.sourceCanister },
-]
-
 </script>
 
 <template>
-  <PageLayout :title="isEdit ? strings.entryFormTitleEdit : strings.entryFormTitleNew" back>
-    <form class="page-body form" novalidate @submit.prevent="save">
-      <label v-if="showCarField" class="field">
-        {{ strings.fieldCar }}
-        <select v-model="carId" class="input">
-          <option v-for="option in carOptions" :key="option.id" :value="option.id">
-            {{ option.name }}
-          </option>
-        </select>
-      </label>
+  <div class="page page-narrow">
+    <PageHeader :title="t(id ? 'entry.edit' : 'entry.new')" />
 
-      <div class="row-2">
-        <label class="field">
-          {{ strings.fieldDate }}
-          <input v-model="date" class="input" type="date" required :aria-invalid="dateError !== null" />
-          <span v-if="dateError" class="field-error">{{ dateError }}</span>
-        </label>
-        <label class="field">
-          {{ strings.fieldTime }}
-          <span class="time-wrap">
-            <input v-model="time" class="input" type="time" />
-            <button
-              v-if="time !== ''"
-              type="button"
-              class="icon-btn time-clear"
-              :aria-label="strings.clearTime"
-              @click="time = ''"
-            >
-              <X :size="16" />
-            </button>
-          </span>
-        </label>
-      </div>
+    <EmptyState v-if="id && !entry" icon="list" :title="t('error.not_found')">
+      <RouterLink class="btn btn-primary" to="/log">{{ t('nav.log') }}</RouterLink>
+    </EmptyState>
+    <EmptyState
+      v-else-if="!entry && !activeCars.length"
+      icon="car"
+      :title="t('cars.none')"
+      :text="t('cars.noneText')"
+    >
+      <RouterLink class="btn btn-primary" to="/cars">{{ t('nav.cars') }}</RouterLink>
+    </EmptyState>
 
-      <div class="field">
-        {{ strings.fieldSource }}
-        <UiSegmented v-model="source" :options="sourceOptions" :label="strings.fieldSource" class="full" />
-        <span v-if="canisterHintShown" class="hint">{{ strings.canisterHint }}</span>
-      </div>
+    <form v-else ref="formEl" class="form" novalidate @submit.prevent="save">
+      <div class="form-fields">
+        <FormField
+          v-if="activeCars.length > 1 || (entry && carOptions.length > 1)"
+          v-slot="f"
+          class="is-wide"
+          :label="t('nav.car')"
+        >
+          <select v-bind="f" v-model="form.carId" class="select">
+            <option v-for="option in carOptions" :key="option.id" :value="option.id">
+              {{ option.name }}
+            </option>
+          </select>
+        </FormField>
 
-      <div v-if="source === 'station'" class="field">
-        {{ strings.fieldStation }}
-        <button type="button" class="station-field" @click="pickerOpen = true">
-          <MapPin :size="18" class="station-icon" />
-          <span class="station-text">
-            <template v-if="station">
-              <span class="station-name">{{ station.name }}</span>
-              <span v-if="station.address" class="hint">{{ station.address }}</span>
-            </template>
-            <span v-else class="muted">{{ strings.chooseStation }}</span>
-          </span>
-          <ChevronRight :size="18" class="station-icon" />
-        </button>
-        <span v-if="preselection.reason === 'match'" class="hint good">{{ strings.stationMatchHint }}</span>
-        <span v-if="chips.stations.length > 0" class="chips">
-          <span class="hint">{{ chips.label }}</span>
-          <button
-            v-for="chip in chips.stations"
-            :key="stationKey(chip)"
-            type="button"
-            class="chip"
-            :aria-pressed="station !== null && stationKey(station) === stationKey(chip)"
-            @click="userStation = chip"
-          >
-            {{ chip.name }}
+        <div class="is-wide pair">
+          <FormField v-slot="f" :label="t('entry.date')" :error="errors.date">
+            <input v-bind="f" v-model="form.date" class="input" type="date" required />
+          </FormField>
+          <FormField v-slot="f" :label="t('entry.time')">
+            <div class="time">
+              <input v-bind="f" v-model="form.time" class="input" type="time" />
+              <button
+                v-if="form.time"
+                type="button"
+                class="btn btn-icon btn-ghost"
+                :aria-label="t('entry.clearTime')"
+                :title="t('entry.clearTime')"
+                @click="form.time = ''"
+              >
+                <AppIcon name="close" :size="18" />
+              </button>
+            </div>
+          </FormField>
+        </div>
+
+        <FormField class="is-wide" group :label="t('entry.source')">
+          <SegmentedControl
+            v-model="form.source"
+            :label="t('entry.source')"
+            :options="[
+              { value: 'station', label: t('entry.station'), icon: 'fuel' },
+              { value: 'canister', label: t('log.canister') },
+            ]"
+          />
+        </FormField>
+
+        <FormField
+          v-if="form.source === 'station'"
+          class="is-wide"
+          group
+          :label="t('entry.station')"
+        >
+          <button type="button" class="input station" @click="picking = true">
+            <AppIcon name="pin" />
+            <span class="list-row-main">
+              <template v-if="station">
+                <span class="list-row-title">{{ station.name }}</span>
+                <span v-if="station.address" class="list-row-sub">{{ station.address }}</span>
+              </template>
+              <span v-else class="muted">{{ t('entry.chooseStation') }}</span>
+            </span>
+            <AppIcon name="chevron-right" :size="18" />
           </button>
-        </span>
-      </div>
-
-      <label v-if="showEnergyField && car" class="field">
-        {{ strings.fieldEnergyType }}
-        <select v-model="energyType" class="input">
-          <option v-for="type in car.energyTypes" :key="type" :value="type">
-            {{ ENERGY[type].label }}
-          </option>
-        </select>
-      </label>
-
-      <div class="row-3">
-        <label class="field">
-          {{ strings.fieldTripKm }}
-          <input
-            v-model="kmInput"
-            class="input num"
-            inputmode="numeric"
-            :aria-invalid="kmError !== null"
-            @blur="suggestExcludeOnBlur('km')"
-          />
-          <span v-if="kmError" class="field-error">{{ kmError }}</span>
-        </label>
-        <label class="field">
-          {{ strings.fieldQuantity(unit) }}
-          <input
-            v-model="quantityInput"
-            class="input num"
-            inputmode="decimal"
-            :aria-invalid="quantityError !== null"
-            @blur="suggestExcludeOnBlur('quantity')"
-          />
-          <span v-if="quantityError" class="field-error">{{ quantityError }}</span>
-        </label>
-        <label class="field">
-          {{ strings.fieldCost }}
-          <input
-            v-model="costInput"
-            class="input num"
-            inputmode="decimal"
-            :aria-invalid="costError !== null"
-            @blur="suggestExcludeOnBlur('cost')"
-          />
-          <span v-if="costError" class="field-error">{{ costError }}</span>
-        </label>
-      </div>
-
-      <div class="card toggles">
-        <UiToggle v-model="isFull" :label="strings.fieldIsFull" />
-        <UiToggle v-model="countInStats" :label="strings.fieldCountInStats" />
-        <p v-if="zeroHintShown" class="hint">{{ strings.zeroValueHint }}</p>
-      </div>
-
-      <label class="field">
-        {{ strings.fieldNote }}
-        <textarea v-model="note" class="input" rows="2" />
-      </label>
-
-      <section class="card computed">
-        <h2 class="computed-title">{{ strings.computedTitle }}</h2>
-        <div class="computed-row">
-          <span class="muted">{{ strings.paidPerUnit }}</span>
-          <span class="num">{{ formatPriceMilli(paid) }}<span class="unit">€/{{ unit }}</span></span>
-        </div>
-        <div v-if="source === 'station' && fuel" class="computed-row">
-          <span class="muted">
-            {{ timeValue ? strings.reportedAt(timeValue) : strings.reportedNoTime }}
-          </span>
-          <span v-if="!timeValue" class="hint">{{ strings.reportedNeedsTime }}</span>
-          <span v-else-if="!reported || reported.kind === 'none'" class="hint">
-            {{ strings.noPriceKnown }}
-          </span>
-          <span v-else-if="reported.kind === 'min'" class="num dim">
-            {{ formatMinPrice(reported.minMilli) }}
-          </span>
-          <span v-else class="num">
-            {{ formatPriceMilli(reported.priceMilli) }}
-            <span v-if="reported.fits" class="good">· {{ strings.priceFits }}</span>
-            <span
-              v-else-if="reported.diffMilli !== null"
-              :class="reported.diffMilli > 0 ? 'warn' : 'good'"
-              >· {{ formatCtDiff(reported.diffMilli) }}</span
+          <p v-if="preselection.reason === 'match'" class="small good">
+            {{ t('entry.stationMatch') }}
+          </p>
+          <div v-if="suggestions.stations.length" class="row-wrap">
+            <span class="muted small">{{ suggestions.label }}</span>
+            <button
+              v-for="s in suggestions.stations"
+              :key="stationKey(s)"
+              type="button"
+              class="chip"
+              :aria-pressed="!!station && stationKey(station) === stationKey(s)"
+              @click="chosen = s"
             >
-          </span>
-        </div>
-        <div class="computed-row">
-          <span class="muted">{{ strings.consumptionOfFill }}</span>
-          <span class="num">{{ formatLPer100(consumption) }}<span class="unit">l/100km</span></span>
-        </div>
-      </section>
+              <span class="ellipsis">{{ s.name }}</span>
+            </button>
+          </div>
+        </FormField>
 
-      <div class="save-bar">
-        <button type="submit" class="btn btn-primary btn-block">{{ strings.save }}</button>
+        <FormField
+          v-if="car && car.energyTypes.length > 1"
+          v-slot="f"
+          class="is-wide"
+          :label="t('entry.kind')"
+        >
+          <select v-bind="f" v-model="energy" class="select">
+            <option v-for="type in car.energyTypes" :key="type" :value="type">
+              {{ t(`energy.${type}`) }}
+            </option>
+          </select>
+        </FormField>
+
+        <div class="is-wide triple">
+          <FormField v-slot="f" :label="t('entry.km')" :error="errors.km">
+            <input
+              v-bind="f"
+              v-model="form.km"
+              class="input tabular"
+              inputmode="numeric"
+              autocomplete="off"
+              @blur="onLeave('km')"
+            />
+          </FormField>
+          <FormField
+            v-slot="f"
+            :label="unit === 'l' ? t('entry.liters') : unit"
+            :error="errors.quantity"
+          >
+            <input
+              v-bind="f"
+              v-model="form.quantity"
+              class="input tabular"
+              inputmode="decimal"
+              autocomplete="off"
+              @blur="onLeave('quantity')"
+            />
+          </FormField>
+          <FormField v-slot="f" :label="t('entry.cost')" :error="errors.cost">
+            <input
+              v-bind="f"
+              v-model="form.cost"
+              class="input tabular"
+              inputmode="decimal"
+              autocomplete="off"
+              @blur="onLeave('cost')"
+            />
+          </FormField>
+        </div>
+
+        <!-- Calculated while typing. -->
+        <dl class="is-wide pairs">
+          <div>
+            <dt>{{ t('entry.paid') }}</dt>
+            <dd class="tabular">{{ pricePerLiter(paid) }}</dd>
+          </div>
+          <div v-if="form.source === 'station' && fuel">
+            <dt>{{ time ? t('entry.reportedAt', { time }) : t('entry.reported') }}</dt>
+            <dd v-if="!time" class="muted">{{ t('entry.needsTime') }}</dd>
+            <dd v-else-if="!reported || reported.kind === 'none'" class="muted">
+              {{ t('entry.noPrice') }}
+            </dd>
+            <dd v-else-if="reported.kind === 'min'" class="tabular muted">
+              {{ minPrice(reported.minMilli) }}
+            </dd>
+            <dd v-else class="tabular">
+              {{ pricePerLiter(reported.priceMilli) }}
+              <span v-if="reported.fits" class="good">· {{ t('entry.fits') }}</span>
+              <template v-else-if="reported.diffMilli !== null">
+                · <BestDiff :diff="reported.diffMilli" />
+              </template>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t('entry.consumption') }}</dt>
+            <dd class="tabular">{{ lPer100(consumption) }}</dd>
+          </div>
+        </dl>
+
+        <div class="is-wide">
+          <label class="checkbox">
+            <input v-model="form.isFull" type="checkbox" />
+            {{ t('entry.isFull') }}
+          </label>
+          <br />
+          <label class="checkbox">
+            <input v-model="form.countInStats" type="checkbox" />
+            {{ t('entry.countInStats') }}
+          </label>
+          <p v-if="hint" class="muted small" role="status">
+            {{ t(hint === 'zero' ? 'entry.zeroHint' : 'entry.canisterHint') }}
+          </p>
+        </div>
+
+        <FormField v-slot="f" class="is-wide" :label="t('entry.note')">
+          <textarea v-bind="f" v-model="form.note" class="textarea" />
+        </FormField>
+      </div>
+
+      <div class="form-actions">
+        <button v-if="entry" type="button" class="btn btn-danger-ghost delete" @click="remove">
+          <AppIcon name="trash" />
+          {{ t('common.delete') }}
+        </button>
+        <button type="button" class="btn" @click="goBack('/log')">{{ t('common.cancel') }}</button>
+        <button type="submit" class="btn btn-primary">{{ t('common.save') }}</button>
       </div>
     </form>
-  </PageLayout>
 
-  <StationPicker v-if="fuel" v-model:open="pickerOpen" :fuel="fuel" @pick="onPick" />
-
-  <UiDialog v-model:open="leaveDialogOpen" :title="strings.discardTitle" no-close>
-    <p>{{ strings.discardMessage }}</p>
-    <template #actions>
-      <button type="button" class="btn" @click="leaveDialogOpen = false">{{ strings.cancel }}</button>
-      <button type="button" class="btn btn-danger" @click="discardAndLeave">{{ strings.discard }}</button>
-    </template>
-  </UiDialog>
+    <StationPicker
+      v-if="fuel"
+      :open="picking"
+      :fuel="fuel"
+      @close="picking = false"
+      @pick="chosen = $event"
+    />
+  </div>
 </template>
 
 <style scoped>
-/* 640 px of content; the save button below has the same width. */
-.form {
-  max-width: calc(640px + 2 * var(--page-pad));
-  gap: 16px;
-  padding-bottom: 104px;
-}
-
-.row-2 {
+.pair,
+.triple {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--space-4);
 }
 
-.row-3 {
-  display: grid;
+/* Three short numbers stand side by side on phones too (SPEC-v2 9.3). */
+.triple {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  align-items: start;
 }
 
-.time-wrap {
-  position: relative;
-  display: block;
+.triple :deep(.label) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.time-clear {
-  position: absolute;
-  right: 0;
-  top: 0;
-  color: var(--ink-3);
-}
-
-.full {
-  display: flex;
-  width: 100%;
-}
-
-.station-field {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 52px;
-  padding: 6px 10px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--border-strong);
-  background: var(--input);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.station-icon {
-  flex: none;
-  color: var(--ink-3);
-}
-
-.station-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 14px;
-}
-
-.station-name {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.toggles {
-  display: flex;
-  flex-direction: column;
-  padding: 4px 14px;
-}
-
-.computed {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.computed-title {
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.computed-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-}
-
-.unit {
-  font-family: var(--font-text);
-  font-size: 0.85em;
-  color: var(--ink-2);
-}
-
-.dim {
-  color: var(--ink-3);
-}
-
-.save-bar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 15;
-  padding: 12px var(--page-pad) calc(12px + env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, var(--bg) 30%);
-}
-
-.save-bar .btn-block {
-  max-width: 640px;
-}
-
-@media (min-width: 1024px) {
-  .save-bar {
-    left: var(--sidebar-width);
+@media (max-width: 639.98px) {
+  .triple {
+    gap: var(--space-2);
   }
+}
+
+.time {
+  position: relative;
+}
+
+.time .btn {
+  position: absolute;
+  inset: 0 0 0 auto;
+  color: var(--muted);
+}
+
+/* The browser's own clock button would lie below the cross. */
+.time:has(.btn) .input {
+  padding-right: 44px;
+}
+
+.station {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  text-align: left;
+}
+
+.station .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.good {
+  color: var(--success-ink);
+}
+
+.delete {
+  margin-right: auto;
 }
 </style>

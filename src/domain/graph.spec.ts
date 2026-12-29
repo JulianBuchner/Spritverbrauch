@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import backupReference from './__fixtures__/backup-reference.json'
 import { formatCentsPerLiter } from './format'
-import { entriesSince, GRAPH_METRICS, graphPoints, isDerivedMetric, periodStart, priceFrameStart } from './graph'
+import {
+  entriesSince,
+  GRAPH_METRICS,
+  graphPoints,
+  isDerivedMetric,
+  periodStart,
+  priceFrameStart,
+} from './graph'
 import { importBackup } from './importer'
 import type { Database, Entry } from './types'
 
@@ -62,7 +69,9 @@ describe('graphPoints — raw metrics show ALL entries', () => {
   })
 
   it('tripKm and liters return the raw entry fields', () => {
-    const entries = [makeEntry({ date: '2026-03-01', tripKm: 268, quantity: 15.01, costCents: 3000 })]
+    const entries = [
+      makeEntry({ date: '2026-03-01', tripKm: 268, quantity: 15.01, costCents: 3000 }),
+    ]
     expect(graphPoints(entries, 'tripKm')[0].value).toBe(268)
     expect(graphPoints(entries, 'liters')[0].value).toBe(15.01)
   })
@@ -82,9 +91,7 @@ describe('graphPoints — derived metrics gap out excluded entries', () => {
   })
 
   it('an excluded entry stays null even when its metric would be computable', () => {
-    const entries = [
-      makeEntry({ tripKm: 500, quantity: 40, costCents: 6000, countInStats: false }),
-    ]
+    const entries = [makeEntry({ tripKm: 500, quantity: 40, costCents: 6000, countInStats: false })]
     expect(graphPoints(entries, 'consumption')[0].value).toBeNull()
     expect(graphPoints(entries, 'costPer100Km')[0].value).toBeNull()
     expect(graphPoints(entries, 'costPerLiter')[0].value).toBeNull()
@@ -99,7 +106,9 @@ describe('graphPoints — derived metrics gap out excluded entries', () => {
 
   it('costPerLiter of the 268 km / 15,01 l / 30,00 € entry formats as 1,999', () => {
     const points = graphPoints(golf7, 'costPerLiter')
-    const entry = golf7.find((candidate) => candidate.tripKm === 268 && candidate.quantity === 15.01)
+    const entry = golf7.find(
+      (candidate) => candidate.tripKm === 268 && candidate.quantity === 15.01,
+    )
     if (!entry) throw new Error('fixture entry not found')
     const point = points.find((candidate) => candidate.date === entry.date)
     if (!point) throw new Error('point not found')
@@ -146,7 +155,10 @@ describe('periodStart / entriesSince (SPEC-v2 9.6)', () => {
 
   it('filters inclusively', () => {
     const entries = [{ date: '2025-12-09' }, { date: '2025-12-10' }, { date: '2026-03-01' }]
-    expect(entriesSince(entries, '2025-12-10')).toEqual([{ date: '2025-12-10' }, { date: '2026-03-01' }])
+    expect(entriesSince(entries, '2025-12-10')).toEqual([
+      { date: '2025-12-10' },
+      { date: '2026-03-01' },
+    ])
     expect(entriesSince(entries, null)).toHaveLength(3)
   })
 })

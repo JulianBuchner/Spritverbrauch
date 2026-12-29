@@ -147,12 +147,8 @@ export interface RouteStationsResponse {
   routeStations: RouteStation[]
 }
 
-/** PUT /route-stations/:id */
-export interface PutRouteStationRequest {
-  name: string
-  lat: number
-  lon: number
-}
+/** PUT /route-stations/:id; `restore` takes a removal back and never creates a query point. */
+export type PutRouteStationRequest = { name: string; lat: number; lon: number } | { restore: true }
 
 export interface PutRouteStationResponse {
   routeStation: RouteStation

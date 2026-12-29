@@ -96,6 +96,9 @@ export function priceFrameStart(frame: PriceFrame, today: string): string | null
 }
 
 /** Entries on or after `from` (all entries for null). */
-export function entriesSince<T extends { date: string }>(entries: readonly T[], from: string | null): T[] {
+export function entriesSince<T extends { date: string }>(
+  entries: readonly T[],
+  from: string | null,
+): T[] {
   return from === null ? [...entries] : entries.filter((entry) => entry.date >= from)
 }

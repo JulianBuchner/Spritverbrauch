@@ -1,73 +1,130 @@
 <script setup lang="ts">
+/**
+ * Log (SPEC-v2 9.2): all entries of the car by year, newest first, with the sum of all on top. One
+ * topic, so no boxes. A line opens its entry.
+ */
 import { computed } from 'vue'
-import { sortEntriesForDisplay } from '../domain/stats'
-import { useAppStore } from '../store/app'
-import { useToday } from '../composables/useNow'
-import { useEntryBestDiffs } from '../composables/usePriceData'
-import { strings } from '../strings'
-import PageLayout from '../components/shell/PageLayout.vue'
-import EntryCard from '../components/EntryCard.vue'
-import TotalsCard from '../components/TotalsCard.vue'
+import LogLine, { type LogFigures } from '@/components/entry/LogLine.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import GroupedList, { type Group } from '@/components/ui/GroupedList.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import { useEntryBestDiffs } from '@/data/usePriceData'
+import { carAverages, carSums, entryMetrics, sortEntriesForDisplay } from '@/domain/stats'
+import type { Entry } from '@/domain/types'
+import { t, tn } from '@/i18n'
+import { money, quantity, weekday } from '@/lib/format'
+import { useAppStore } from '@/stores/app'
 
-// Log (SPEC-v2 9.2): totals tile, then all entries of the active car, newest
-// first (stable, as v1).
 const store = useAppStore()
-const today = useToday()
 
-const entries = computed(() =>
-  store.database.entries.filter((entry) => entry.carId === store.activeCarId),
-)
-const sorted = computed(() => sortEntriesForDisplay(entries.value))
-const diffs = useEntryBestDiffs(sorted)
+const entries = computed(() => sortEntriesForDisplay(store.activeEntries))
+const diffs = useEntryBestDiffs(entries)
+
+const total = computed<LogFigures>(() => {
+  const sums = carSums(entries.value)
+  return {
+    ...carAverages(entries.value),
+    km: sums.km,
+    quantity: quantity(sums.quantity, store.activeCar?.energyTypes[0] ?? 'diesel'),
+    cents: sums.cents,
+    diff: null,
+  }
+})
+const averages = computed(() => carAverages(entries.value))
+
+const figures = (entry: Entry): LogFigures => ({
+  ...entryMetrics(entry),
+  km: entry.tripKm,
+  quantity: quantity(entry.quantity, entry.energyType),
+  cents: entry.costCents,
+  diff: diffs.value.get(entry.id) ?? null,
+})
+
+/** The year is in the heading of the group. */
+function when({ date, time }: Entry): string {
+  const text = weekday(date, date)
+  return time ? `${text} · ${time}` : text
+}
+
+function where({ source, station, countInStats }: Entry): string {
+  const place = source === 'canister' ? t('log.canister') : station?.name
+  return [place, countInStats ? null : t('log.notCounted')].filter(Boolean).join(' · ')
+}
+
+const groups = computed<Group<Entry>[]>(() => {
+  const years = new Map<string, Entry[]>()
+  for (const entry of entries.value) {
+    const year = entry.date.slice(0, 4)
+    years.set(year, [...(years.get(year) ?? []), entry])
+  }
+  return [...years].map(([year, items]) => ({
+    key: year,
+    label: year,
+    note: money(carSums(items).cents),
+    items,
+  }))
+})
 </script>
 
 <template>
-  <PageLayout :title="strings.logTitle" :subtitle="store.activeCar?.name ?? null" fab>
-    <div class="page-body with-fab">
-      <p v-if="!store.activeCar" class="card hint">{{ strings.emptyNoCarsHint }}</p>
-      <template v-else>
-        <TotalsCard :entries="entries" class="log-width" />
-        <h2 v-if="sorted.length > 0" class="list-title log-width">{{ strings.logEntriesTitle }}</h2>
-        <p v-if="sorted.length === 0" class="hint">{{ strings.emptyNoEntriesHint }}</p>
-        <div v-else class="entry-list">
-          <EntryCard
-            v-for="entry in sorted"
-            :key="entry.id"
-            :entry="entry"
-            :today="today"
-            :diff="diffs.get(entry.id) ?? null"
-          />
-        </div>
-      </template>
-    </div>
-  </PageLayout>
+  <div class="page page-table">
+    <PageHeader :title="t('nav.log')" :subtitle="store.activeCar?.name" />
+
+    <EmptyState
+      v-if="!store.activeCar"
+      icon="car"
+      :title="t('cars.none')"
+      :text="t('cars.noneText')"
+    >
+      <RouterLink class="btn btn-primary" to="/cars">{{ t('nav.cars') }}</RouterLink>
+    </EmptyState>
+    <EmptyState
+      v-else-if="!entries.length"
+      icon="list"
+      :title="t('log.empty')"
+      :text="t('log.emptyText')"
+    >
+      <RouterLink v-if="store.canAddEntry" class="btn btn-primary" to="/entry/new">
+        {{ t('entry.new') }}
+      </RouterLink>
+    </EmptyState>
+
+    <template v-else>
+      <section class="total">
+        <LogLine
+          :title="t('log.total')"
+          :sub="
+            averages.includedCount < averages.totalCount
+              ? t('overview.sample', {
+                  included: averages.includedCount,
+                  total: averages.totalCount,
+                })
+              : tn('log.entries', entries.length)
+          "
+          :figures="total"
+        />
+      </section>
+      <GroupedList :groups="groups">
+        <template #default="{ item }">
+          <RouterLink class="list-row" :to="`/entry/${item.id}`">
+            <LogLine :title="when(item)" :sub="where(item)" :figures="figures(item)" />
+          </RouterLink>
+        </template>
+      </GroupedList>
+    </template>
+  </div>
 </template>
 
 <style scoped>
-.log-width,
-.entry-list {
-  max-width: 760px;
+/* In line with the rows below, which go 12 px beyond the text for their ground. */
+.total {
+  display: flex;
+  padding: var(--space-3) 0;
+  border-block: 1px solid var(--border);
 }
 
-.list-title {
-  margin-top: 6px;
-  font-size: 15px;
-}
-
-.entry-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--card-gap);
-}
-
-@media (min-width: 1024px) {
-  .log-width,
-  .entry-list {
-    max-width: none;
-  }
-
-  .entry-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.total :deep(.title),
+.total :deep(.figures > *) {
+  font-weight: 600;
 }
 </style>

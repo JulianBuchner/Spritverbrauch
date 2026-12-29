@@ -1,6 +1,11 @@
 // Price history views for the client (SPEC-v2 7.6, 9.5, 9.6): entry vs. best price, step
 // lines, list order, the noon hint. Built on the shared rules in server/shared/prices.ts.
-import type { NearbyStation, PriceChange, PriceView, StationWithPrice } from '../../server/shared/api.ts'
+import type {
+  NearbyStation,
+  PriceChange,
+  PriceView,
+  StationWithPrice,
+} from '../../server/shared/api.ts'
 import { bestPriceAt, PRICE_CONFIRM_WINDOW_MS, priceAt } from '../../server/shared/prices.ts'
 import { entryInstant, viennaToInstant, viennaWallClock } from '../../server/shared/time.ts'
 import { diffToBest, entryPaidMilli, MATCH_TOLERANCE_MILLI } from './prices'
@@ -41,6 +46,24 @@ export function stepPoints(changes: readonly PriceChange[], from: number, to: nu
     if (gapFollows) points.push([end, null])
   }
   return points
+}
+
+/**
+ * The same line as its changes, for a chart that draws the steps itself: every price from the moment
+ * it is known, null from the moment it is not. The first and the last point lie on `from` and `to`, so
+ * that all lines share one axis. Empty without any known price in between.
+ */
+export function priceSteps(changes: readonly PriceChange[], from: number, to: number): StepPoint[] {
+  const steps: StepPoint[] = []
+  for (const [time, value] of stepPoints(changes, from, to)) {
+    // The end of a segment says nothing new, unless the price is unknown from there on.
+    if (steps.at(-1)?.[1] !== value) steps.push([time, value])
+  }
+  if (steps.length === 0) return []
+  if (steps[0][0] > from) steps.unshift([from, null])
+  const last = steps[steps.length - 1]
+  if (last[0] < to) steps.push([to, last[1]])
+  return steps
 }
 
 /**
@@ -116,7 +139,13 @@ export function noonHint(now: number): 'today' | 'tomorrow' {
 export function viennaDayStart(instant: number, daysBack = 0): number {
   const { year, month, day } = viennaWallClock(instant)
   const shifted = new Date(Date.UTC(year, month - 1, day - daysBack))
-  return viennaToInstant(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate(), 0, 0)
+  return viennaToInstant(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth() + 1,
+    shifted.getUTCDate(),
+    0,
+    0,
+  )
 }
 
 /** Vienna calendar date 'YYYY-MM-DD' of an instant. */
@@ -168,7 +197,13 @@ export function nearbyAsStation(station: NearbyStation, fetchedAt: string): Stat
     priceMilli !== null
       ? { kind: 'exact', priceMilli, seenAt: fetchedAt, validFrom: null, previousMilli: null }
       : minPriceMilli !== null
-        ? { kind: 'min', minMilli: minPriceMilli, seenAt: fetchedAt, lastExactMilli: null, lastExactSeenAt: null }
+        ? {
+            kind: 'min',
+            minMilli: minPriceMilli,
+            seenAt: fetchedAt,
+            lastExactMilli: null,
+            lastExactSeenAt: null,
+          }
         : { kind: 'none' }
   return {
     id: station.id,

@@ -1,30 +1,30 @@
-// Self-hosted fonts (SPEC-v2 3, 10.2), Latin subset only: the app is German.
-import '@fontsource/inter/latin-400.css'
-import '@fontsource/inter/latin-500.css'
-import '@fontsource/inter/latin-600.css'
-import '@fontsource/inter/latin-700.css'
-import '@fontsource/space-grotesk/latin-500.css'
-import '@fontsource/space-grotesk/latin-600.css'
-import '@fontsource/space-grotesk/latin-700.css'
-import '@fontsource/ibm-plex-mono/latin-400.css'
-import '@fontsource/ibm-plex-mono/latin-500.css'
-import './styles/tokens.css'
-import './styles/base.css'
-
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 
+// Self-hosted variable fonts (no CDN): Inter for text, Space Grotesk for headings and numbers.
+import '@fontsource-variable/inter'
+import '@fontsource-variable/space-grotesk'
+import '@/styles/tokens.css'
+import '@/styles/accent.css'
+import '@/styles/base.css'
+
 import App from './App.vue'
+import { onUnauthorized } from './api/client'
+import { t } from './i18n'
 import { router } from './router'
+import { useSettingsStore } from './stores/settings'
+import { useUiStore } from './stores/ui'
 
-createApp(App).use(createPinia()).use(router).mount('#app')
+const app = createApp(App)
+app.use(createPinia())
 
-// Ask the browser not to evict IndexedDB under storage pressure — it holds
-// the offline copy of the data. The answer does not change anything here.
-navigator.storage?.persist?.().catch(() => {})
+// Theme, accent and language before the first paint.
+const ui = useUiStore()
+ui.init()
+useSettingsStore().init()
 
-// Dev-only console helper to load the reference fixture; the guard makes
-// Vite drop the whole module from the production build.
-if (import.meta.env.DEV) {
-  void import('./dev/loadReferenceFixture')
-}
+// 401 from any API call: short notice, then the hub login (api/client.ts).
+onUnauthorized(() => ui.toast(t('error.unauthorized'), { kind: 'error' }))
+
+app.use(router)
+void router.isReady().then(() => app.mount('#app'))

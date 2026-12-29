@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import backupReference from './__fixtures__/backup-reference.json'
 import { exportBackup } from './exporter'
-import { importBackup } from './importer'
+import { importBackup, ImportError } from './importer'
 import { carAverages, carSums } from './stats'
 import { createEmptyDatabase } from './types'
 import type { Car, Database, Entry } from './types'
@@ -77,7 +77,7 @@ describe('importBackup — own format v2 (SPEC-v2 6.1)', () => {
     ],
     ['the old liters field', { ...entry, quantity: undefined, liters: 48.62 }],
   ])('rejects an entry with %s', (_label, broken) => {
-    expect(() => importBackup(v2db({ entries: [broken] }))).toThrow(/Eintrag 1/)
+    expect(() => importBackup(v2db({ entries: [broken] }))).toThrow(new ImportError('entry', 1))
   })
 
   it.each([
@@ -87,7 +87,7 @@ describe('importBackup — own format v2 (SPEC-v2 6.1)', () => {
     ['archived and default at once', { ...car, archived: true }],
     ['a missing archived flag', { ...car, archived: undefined }],
   ])('rejects a car with %s', (_label, broken) => {
-    expect(() => importBackup(v2db({ cars: [broken] }))).toThrow(/Fahrzeug 1/)
+    expect(() => importBackup(v2db({ cars: [broken] }))).toThrow(new ImportError('car', 1))
   })
 })
 
@@ -114,7 +114,8 @@ describe('importBackup — own format v1 is migrated', () => {
     }
     const { database } = importBackup(v1)
     expect(database.version).toBe(2)
-    expect(database.settings).toEqual({ themeMode: 'dark' })
+    // Theme and accent belong to the device and the person, not to the backup.
+    expect(database.settings).toEqual({})
     expect(database.entries[0]).toMatchObject({ quantity: 15.01, time: null, source: 'station' })
     expect(database.cars[0]).toMatchObject({ archived: false, energyTypes: ['diesel'] })
   })
@@ -128,7 +129,7 @@ describe('importBackup — favourite stations in the v2 settings', () => {
 
   it('carries the favourites over', () => {
     const { database } = importBackup(withFavorites([326, 4189]))
-    expect(database.settings).toEqual({ themeMode: 'dark', favoriteStationIds: [326, 4189] })
+    expect(database.settings).toEqual({ favoriteStationIds: [326, 4189] })
   })
 
   it('imports settings without favourites unchanged', () => {
@@ -142,31 +143,22 @@ describe('importBackup — favourite stations in the v2 settings', () => {
   })
 
   it('rejects favourites that are not station ids', () => {
-    expect(() => importBackup(withFavorites(['326']))).toThrow('Die Einstellungen im Backup sind ungültig.')
-    expect(() => importBackup(withFavorites([0]))).toThrow('Die Einstellungen im Backup sind ungültig.')
-    expect(() => importBackup(withFavorites(326))).toThrow('Die Einstellungen im Backup sind ungültig.')
+    expect(() => importBackup(withFavorites(['326']))).toThrow(new ImportError('settings'))
+    expect(() => importBackup(withFavorites([0]))).toThrow(new ImportError('settings'))
+    expect(() => importBackup(withFavorites(326))).toThrow(new ImportError('settings'))
   })
 })
 
-describe('importBackup — accent colour in the v2 settings', () => {
-  function withAccent(accentColor: unknown): Record<string, unknown> {
-    return { ...v2db(), settings: { themeMode: 'dark', accentColor } }
-  }
-
-  it('carries the colour over', () => {
-    const { database } = importBackup(withAccent('#2f7de0'))
-    expect(database.settings).toEqual({ themeMode: 'dark', accentColor: '#2f7de0' })
-  })
-
-  it('imports settings without a colour unchanged', () => {
-    expect(importBackup(v2db()).database.settings).not.toHaveProperty('accentColor')
-  })
-
-  it('rejects anything that is not a colour', () => {
-    for (const wrong of ['', 'red', '#fff', '#2F7DE0', '#2f7de0;', 7, null]) {
-      expect(() => importBackup(withAccent(wrong))).toThrow(
-        'Die Einstellungen im Backup sind ungültig.',
-      )
+describe('importBackup — theme and accent colour of an older backup', () => {
+  it('are ignored, whatever they are', () => {
+    const olds = [
+      { themeMode: 'dark', accentColor: '#2f7de0' },
+      { themeMode: 'system' },
+      { accentColor: 'red' },
+      {},
+    ]
+    for (const settings of olds) {
+      expect(importBackup({ ...v2db(), settings }).database.settings).toEqual({})
     }
   })
 })

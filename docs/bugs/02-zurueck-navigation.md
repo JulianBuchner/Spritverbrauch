@@ -5,6 +5,8 @@
 **Betrifft:** `src/components/AppDrawer.vue`, alle Views mit Zurück-Pfeil,
 `src/views/EntryFormView.vue`, `src/store/app.ts`. Der Abschnitt „Soll-Verhalten" ist über
 SPEC.md Abschnitt 9 verbindlicher Teil der Spezifikation.
+**Geändert am 29.12.2026 (Julian):** Das Eintragsformular ist eine eigene Ebene über der Unterseite.
+Vorher ersetzte es sie, und Speichern führte aus dem Tankbuch auf die Startseite.
 
 ## Symptom
 
@@ -51,8 +53,9 @@ dafür allein nicht — auf dem untersten Eintrag greift es nicht.
   mit dem jüngsten Eintrag, sonst `position === 0`). Ändert sich die Regel-Eingabe (anderes
   Fahrzeug als Standard gesetzt, Standardfahrzeug gelöscht), ändert sich das
   Standardfahrzeug sofort mit.
-- **Unterseite:** `/graph`, `/cars`, `/appearance`, `/settings`, `/entry/new`, `/entry/:id`.
-- **Overlay:** Drawer, Dialog, ⋮-Menü, Datumsauswahl. Nicht: Tooltip, Snackbar.
+- **Unterseite:** `/log`, `/prices`, `/stats`, `/cars`, `/einstellungen`.
+- **Formular:** `/entry/new`, `/entry/:id`.
+- **Overlay:** Schublade und Fenster (Blatt, Rückfrage, Tankstellen-Details). Nicht: Tooltip, Meldung.
 
 ### Aufbau des Verlaufs
 
@@ -63,7 +66,8 @@ Der Verlauf besteht immer aus höchstens diesen Einträgen, von unten nach oben:
 | 1 | `/` — Startseite mit Standardfahrzeug | immer, immer ganz unten |
 | 2 | `/?car=<id>` — Startseite mit anderem Fahrzeug | nur wenn ein anderes als das Standardfahrzeug aktiv ist |
 | 3 | eine Unterseite | nur wenn eine Unterseite offen ist, höchstens eine |
-| 4 | ein Overlay | nur solange ein Overlay offen ist, höchstens eins |
+| 4 | das Formular | nur wenn es offen ist, auf der Seite, von der aus es geöffnet wurde |
+| 5 | Overlays | nur solange sie offen sind; ein zweites (Rückfrage im Fenster) liegt darüber |
 
 Auf den Startseiten-Einträgen ist die URL die Quelle für das aktive Fahrzeug: ohne
 `car`-Parameter das Standardfahrzeug, mit Parameter dieses Fahrzeug. Der Store folgt der URL.
@@ -71,15 +75,15 @@ Unterseiten zeigen das Fahrzeug, das beim Öffnen aktiv war.
 
 ### Zurück
 
-Android-Zurück und der Zurück-Pfeil in der AppBar verhalten sich identisch: Sie entfernen
+Android-Zurück und der Zurück-Pfeil in der Kopfzeile verhalten sich identisch: Sie entfernen
 den obersten Eintrag.
 
-1. **Overlay offen:** nur das Overlay schließt.
-2. **Unterseite:** zurück zur Startseite mit dem Fahrzeug, das davor aktiv war. Im Formular
-   mit ungespeicherten Änderungen erscheint wie bisher der Verwerfen-Dialog; „Abbrechen"
-   bleibt im Formular.
-3. **Startseite mit anderem Fahrzeug:** Wechsel auf das Standardfahrzeug.
-4. **Startseite mit Standardfahrzeug:** App schließt.
+1. **Overlay offen:** nur das oberste Overlay schließt.
+2. **Formular:** zurück zu der Seite, von der aus es geöffnet wurde. Mit ungespeicherten Änderungen
+   kommt vorher die Rückfrage; „Weiter bearbeiten“ bleibt im Formular.
+3. **Unterseite:** zurück zur Startseite mit dem Fahrzeug, das davor aktiv war.
+4. **Startseite mit anderem Fahrzeug:** Wechsel auf das Standardfahrzeug.
+5. **Startseite mit Standardfahrzeug:** App schließt.
 
 ### Fahrzeug wählen (Drawer)
 
@@ -95,8 +99,9 @@ Mehrfaches Hin- und Herwechseln erzeugt also nie mehr als eine Fahrzeug-Ebene.
 ### Unterseiten öffnen und verlassen
 
 - Von einer Startseite aus öffnet eine Unterseite eine neue Ebene 3.
-- Von einer Unterseite aus (über den Drawer) **ersetzt** die neue Unterseite die bisherige.
-- Speichern im Formular verlässt die Unterseite wie Zurück.
+- Von einer Unterseite aus (über Seitenleiste oder Schublade) **ersetzt** die neue Unterseite die
+  bisherige. Ein offenes Formular schließt dabei, mit Rückfrage bei ungespeicherten Eingaben.
+- Speichern und Löschen im Formular verlassen es wie Zurück.
 - Wurde im Formular ein anderes als das aktive Fahrzeug gewählt, gilt nach dem Verlassen
   zusätzlich die Tabelle „Fahrzeug wählen", als hätte man dieses Fahrzeug im Drawer gewählt
   (SPEC.md 9.3: das Fahrzeug des gespeicherten Eintrags wird aktiv).
@@ -120,12 +125,11 @@ beim Zurückdrücken keine sichtbare Wirkung hat.
 
 ## Umsetzungsvorgaben
 
-- Die gesamte Verlaufslogik liegt an **einer** Stelle (z. B. ein Composable
-  `useAppHistory`), die alle obigen Regeln umsetzt. Views, Drawer, Formular und Store rufen
-  nur deren Funktionen auf (`selectCar`, `openPage`, `leavePage`, Overlay öffnen/schließen) und
-  enthalten **kein** eigenes `router.push`, `router.replace` oder `router.back`. Verstreute
-  Navigationsaufrufe sind die Ursache dieses Fehlers.
-- Overlays: Der Mechanismus für Ebene 4 ist frei wählbar, muss aber auch auf `/` greifen.
+- Die gesamte Verlaufslogik liegt an **einer** Stelle: `src/navigation/appHistory.ts` ersetzt
+  `router.push` und führt jeden Link durch die Regeln in `rules.ts`. Seiten benutzen gewöhnliche
+  Links und enthalten **kein** eigenes `router.go` oder `router.back`. Verstreute Navigationsaufrufe
+  waren die Ursache dieses Fehlers.
+- Overlays: Der Mechanismus für Ebene 5 kommt aus App-Design (`src/router/overlays.ts`), muss aber auch auf `/` greifen.
   Schließt ein Overlay auf anderem Weg (Tippen daneben, Button), wird sein Verlaufseintrag
   wieder entfernt, ohne dass sich die sichtbare Seite ändert.
 - Ein Overlay wird geschlossen, **bevor** aus ihm heraus navigiert wird (z. B. Drawer zu, dann
@@ -162,3 +166,4 @@ Am Handy in der installierten PWA, Golf 7 ist Standardfahrzeug:
     verwaister Overlay-Eintrag).
 13. Aufruf direkt auf `#/graph` → Zurück-Pfeil: **Startseite Golf 7** → Zurück: **App zu**.
 14. Golf 5 aktiv → Seite neu laden → weiterhin **Golf 5** → Zurück: **Golf 7**.
+15. Tankbuch → Eintrag bearbeiten → Speichern: **Tankbuch** → Zurück: **Startseite** (29.12.2026).
