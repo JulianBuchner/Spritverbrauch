@@ -1,8 +1,5 @@
 <script setup lang="ts">
-/**
- * One line of the log: an entry, or the sum of all of them in the same columns, so that they stand below
- * each other. Below 1024 px the figures go below the name, the amount stays at the right end.
- */
+/** One entry of the log. Below 1024 px the figures go below the name, the amount stays at the right end. */
 import { km, lPer100, money, moneyPer100, moneyPerLiter } from '@/lib/format'
 import BestDiff from './BestDiff.vue'
 

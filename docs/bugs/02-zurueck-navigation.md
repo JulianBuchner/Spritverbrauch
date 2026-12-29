@@ -53,7 +53,7 @@ dafür allein nicht — auf dem untersten Eintrag greift es nicht.
   mit dem jüngsten Eintrag, sonst `position === 0`). Ändert sich die Regel-Eingabe (anderes
   Fahrzeug als Standard gesetzt, Standardfahrzeug gelöscht), ändert sich das
   Standardfahrzeug sofort mit.
-- **Unterseite:** `/log`, `/prices`, `/stats`, `/cars`, `/einstellungen`.
+- **Unterseite:** `/log`, `/prices`, `/stats`, `/einstellungen`.
 - **Formular:** `/entry/new`, `/entry/:id`.
 - **Overlay:** Schublade und Fenster (Blatt, Rückfrage, Tankstellen-Details). Nicht: Tooltip, Meldung.
 

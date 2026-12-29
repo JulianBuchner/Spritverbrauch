@@ -36,11 +36,6 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: 'nav.stats' },
       },
       {
-        path: 'cars',
-        component: () => import('@/views/CarsView.vue'),
-        meta: { title: 'nav.cars' },
-      },
-      {
         path: 'entry/new',
         component: () => import('@/views/EntryFormView.vue'),
         props: (route) => ({ stationId: Number(route.query.station) || null }),
@@ -60,6 +55,7 @@ export const routes: RouteRecordRaw[] = [
       // Old bookmarks.
       { path: 'settings', redirect: '/einstellungen' },
       { path: 'appearance', redirect: '/einstellungen' },
+      { path: 'cars', redirect: '/einstellungen' },
       { path: 'graph', redirect: '/stats' },
       {
         path: ':pathMatch(.*)*',

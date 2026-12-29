@@ -287,7 +287,9 @@ async function remove() {
       :title="t('cars.none')"
       :text="t('cars.noneText')"
     >
-      <RouterLink class="btn btn-primary" to="/cars">{{ t('nav.cars') }}</RouterLink>
+      <RouterLink class="btn btn-primary" to="/einstellungen">
+        {{ t('settings.title') }}
+      </RouterLink>
     </EmptyState>
 
     <form v-else ref="formEl" class="form" novalidate @submit.prevent="save">

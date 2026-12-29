@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** Settings: those of every app, the data as a file, and what belongs to the prices. Narrow and centred. */
+/** Settings: those of every app, the cars, the data as a file, and what belongs to the prices. Narrow and centred. */
 import { computed } from 'vue'
 import AppSettings from '@/components/settings/AppSettings.vue'
+import CarSettings from '@/components/settings/CarSettings.vue'
 import PriceSettings from '@/components/settings/PriceSettings.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import BoxCard from '@/components/ui/BoxCard.vue'
@@ -34,6 +35,7 @@ const lastExport = computed(() => {
     <BoxCard :title="t('settings.appearance')">
       <AppSettings />
     </BoxCard>
+    <CarSettings />
     <BoxCard :title="t('settings.data')" :subtitle="count">
       <p class="muted small">{{ lastExport }}</p>
       <div class="row-wrap">

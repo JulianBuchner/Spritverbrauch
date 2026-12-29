@@ -532,11 +532,10 @@ Fehler: `400 { error }` bei ungültigen Parametern, `404 { error: "not_found" }`
 | `/log` | Tankbuch | Unterseite |
 | `/prices` (`?view=map`) | Preise am Arbeitsweg | Unterseite |
 | `/stats` | Statistik | Unterseite |
-| `/cars` | Fahrzeuge | Unterseite |
 | `/einstellungen` | Einstellungen (Adresse wie in allen Apps) | Unterseite |
 | `/entry/new` (`?station=<econtrolId>`) | Eintrag anlegen | Formular |
 | `/entry/:id` | Eintrag bearbeiten | Formular |
-| `/settings`, `/appearance` → `/einstellungen`, `/graph` → `/stats`, `/#/…` → `/…` | Weiterleitungen (alte Lesezeichen) | — |
+| `/settings`, `/appearance`, `/cars` → `/einstellungen`, `/graph` → `/stats`, `/#/…` → `/…` | Weiterleitungen (alte Lesezeichen) | — |
 
 Das Navigationsmodell aus `docs/bugs/02-zurueck-navigation.md` („Soll-Verhalten“) und
 `src/navigation/rules.ts` bleibt verbindlich: höchstens Startseite → anderes Fahrzeug →
@@ -554,7 +553,7 @@ Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
 - **Fahrzeugwechsel** im Umschalter folgt der bestehenden Regel `selectCar`: Ebene 2 ändert
   sich, eine offene Unterseite bleibt offen und zeigt danach das gewählte Fahrzeug. Ein offenes
   Formular schließt, mit Rückfrage bei ungespeicherten Eingaben.
-- **Archivierte Fahrzeuge** öffnet man aus `/cars`: Tippen auf ein archiviertes Fahrzeug =
+- **Archivierte Fahrzeuge** öffnet man aus den Einstellungen: Tippen auf ein archiviertes Fahrzeug =
   `selectCar(id)` und danach `openPage('/log')`. Der Umschalter zeigt dann zusätzlich dieses
   archivierte Fahrzeug als aktiv (gekennzeichnet „archiviert“).
 - **Folge-Schritte** eines Fensters: „Andere Tankstelle eingeben“ ist eine Ansicht im selben Fenster.
@@ -564,8 +563,8 @@ Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
 
 - Seitenleiste bzw. Schublade von oben: Name mit Zeichen · **Fahrzeug-Auswahl** (nur nicht archivierte
   Fahrzeuge und das gerade gezeigte; bei nur einem entfällt sie) · **Tanken eintragen** · Übersicht ·
-  Tankbuch · Preise · Statistik · Fahrzeuge · unten die Zahl aller Tankvorgänge, Einstellungen, Zum Hub.
-- Am Handy ist „Tanken eintragen“ der runde Knopf, auf der Seite Fahrzeuge legt er ein Fahrzeug an.
+  Tankbuch · Preise · Statistik · unten die Zahl aller Tankvorgänge, Einstellungen, Zum Hub.
+- Am Handy ist „Tanken eintragen“ der runde Knopf.
 - Die Seiten nutzen die ganze Breite. Formular und Einstellungen sind schmal und mittig.
 - Löschen geschieht sofort, 8 s lang gibt es „Rückgängig“. Eine Rückfrage gibt es beim Import und bei
   einem Fahrzeug, das Einträge hat.
@@ -590,8 +589,9 @@ Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
 ### 9.2 Tankbuch (`/log`)
 
 Alle Einträge des aktiven Fahrzeugs, Sortierung wie v1 §9.2 (absteigend, stabil), als Liste ohne Boxen,
-gruppiert nach Jahren mit der Summe der Kosten je Jahr. Oben steht die Gesamtzeile (Summen +
-Durchschnitte + Stichprobenhinweis) in denselben Spalten wie die Einträge.
+gruppiert nach Jahren mit der Summe der Kosten je Jahr. Darüber steht „Insgesamt“, abgesetzt von den
+Einträgen (getönte Fläche, große beschriftete Werte): Gefahren, Getankt, Kosten, Ø Verbrauch, Ø Kosten,
+Ø Preis und der Stichprobenhinweis. Der Name des Fahrzeugs steht nicht unter dem Titel.
 
 Spalten ab 1024 px: Datum und Uhrzeit · Tankstelle (oder „Kanister“, Altbestand: nichts) · km · Menge ·
 Verbrauch · €/l · Betrag; ab 1360 px dazu €/100 km und Abstand zum Bestpreis (nur, wenn §7.6 einen
@@ -700,9 +700,9 @@ ECharts, Zeitraum-Chips: 12 Monate · dieses Jahr · Gesamt.
 
 Farben, Hinweise beim Zeigen und die Tabelle für Screenreader bringen die gemeinsamen Diagramme mit.
 
-### 9.7 Fahrzeuge (`/cars`)
+### 9.7 Fahrzeuge (Box in den Einstellungen)
 
-Tabelle mit Antrieb, Energieträger, Einträgen, Kilometern, Verbrauch und Kosten (am Handy eine Liste),
+Liste mit Antrieb, Energieträger, Einträgen, Kilometern, Verbrauch und Kosten (am Handy ohne Kosten),
 zusätzlich **Archiviert** (eingeklappt, mit Anzahl). Ein Klick auf den Namen öffnet das Tankbuch. Fenster
 „Fahrzeug bearbeiten“: Name, **Antrieb** (Verbrenner, Hybrid), **Energieträger** (Diesel,
 Benzin), Standardfahrzeug, **Archiviert**. Energieträger-Änderung → Rückfrage aus §4.1 in
@@ -713,10 +713,11 @@ Archivierte Fahrzeuge: nicht im Umschalter, nicht im Formular; ihr Tankbuch und 
 ### 9.8 Einstellungen (`/einstellungen`)
 
 1. **Darstellung:** Design (pro Gerät), Akzentfarbe und Sprache (pro Person).
-2. **Daten:** Export (v2), Import (v1/v2/Referenz), Anzahl Fahrzeuge/Einträge. Der
+2. **Fahrzeuge:** siehe 9.7.
+3. **Daten:** Export (v2), Import (v1/v2/Referenz), Anzahl Fahrzeuge/Einträge. Der
    v1-Hinweis „Export ist das einzige Backup“ entfällt (Server-Sync + Server-Backups); stattdessen
    „Zuletzt exportiert: …“.
-3. **Preise**, je Thema eine Box: Poller-Status (an/aus, letzter Lauf, Ergebnis, Tankstellen mit aktuellem
+4. **Preise**, je Thema eine Box: Poller-Status (an/aus, letzter Lauf, Ergebnis, Tankstellen mit aktuellem
    Preis), **Tankstellen am Arbeitsweg** (Liste mit Entfernen; Hinzufügen aus bekannten
    Tankstellen oder über „In meiner Nähe“), **Abfragepunkte** (Liste mit Bezeichnung,
    Koordinaten, aktiv-Schalter, Löschen; Hinzufügen über aktuellen Standort oder

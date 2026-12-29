@@ -11,7 +11,6 @@ export const PAGES: NavEntry[] = [
   { label: 'nav.log', icon: 'list', to: '/log' },
   { label: 'nav.prices', icon: 'pin', to: '/prices' },
   { label: 'nav.stats', icon: 'chart', to: '/stats' },
-  { label: 'nav.cars', icon: 'car', to: '/cars' },
 ]
 
 /** Called once at the start; views/AppFrame.vue loads the data. */

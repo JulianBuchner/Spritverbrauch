@@ -95,28 +95,28 @@ const wayThere = computed(
 </script>
 
 <template>
-  <div class="row-between top">
-    <p class="muted small">{{ address }}</p>
-    <button
-      type="button"
-      class="btn btn-icon btn-ghost favorite"
-      :class="{ 'is-on': isFavorite }"
-      :aria-pressed="isFavorite"
-      :aria-label="t(isFavorite ? 'station.favoriteRemove' : 'station.favoriteAdd')"
-      :title="t(isFavorite ? 'station.favoriteRemove' : 'station.favoriteAdd')"
-      @click="store.toggleFavoriteStation(station.id)"
-    >
-      <AppIcon :name="isFavorite ? 'star-filled' : 'star'" />
-    </button>
-  </div>
+  <p class="muted small">{{ address }}</p>
 
   <div>
-    <div class="row">
-      <PriceValue :price="station.price" large />
-      <span v-if="isOpenKnown" class="badge" :class="{ 'is-open': !closed }">
-        {{ t(closed ? 'station.closed' : 'station.open') }}
-      </span>
-      <span v-if="live" class="badge">{{ t('station.live') }}</span>
+    <div class="row-between">
+      <div class="row-wrap">
+        <PriceValue :price="station.price" large />
+        <span v-if="isOpenKnown" class="badge" :class="{ 'is-open': !closed }">
+          {{ t(closed ? 'station.closed' : 'station.open') }}
+        </span>
+        <span v-if="live" class="badge">{{ t('station.live') }}</span>
+      </div>
+      <button
+        type="button"
+        class="btn btn-icon btn-ghost favorite"
+        :class="{ 'is-on': isFavorite }"
+        :aria-pressed="isFavorite"
+        :aria-label="t(isFavorite ? 'station.favoriteRemove' : 'station.favoriteAdd')"
+        :title="t(isFavorite ? 'station.favoriteRemove' : 'station.favoriteAdd')"
+        @click="store.toggleFavoriteStation(station.id)"
+      >
+        <AppIcon :name="isFavorite ? 'star-filled' : 'star'" />
+      </button>
     </div>
     <p v-if="seenAt" class="muted xsmall">{{ seenAt }}</p>
     <p v-if="lastExact" class="muted xsmall">{{ lastExact }}</p>
@@ -198,17 +198,16 @@ const wayThere = computed(
 </template>
 
 <style scoped>
-/* The star, not its touch area, ends with the text. */
-.top {
-  margin: -14px -12px -14px 0;
-}
-
+/* Below the button that closes the panel or the sheet. */
 .favorite {
   flex: none;
+  margin-right: -8px;
   color: var(--muted);
 }
 
+/* The filled star says it, no frame. */
 .favorite.is-on {
+  border-color: transparent;
   background: none;
   color: var(--accent-ink);
 }

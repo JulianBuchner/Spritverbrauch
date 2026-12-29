@@ -128,7 +128,9 @@ const extra = computed(() =>
       :title="t('cars.none')"
       :text="t('cars.noneText')"
     >
-      <RouterLink class="btn btn-primary" to="/cars">{{ t('nav.cars') }}</RouterLink>
+      <RouterLink class="btn btn-primary" to="/einstellungen">
+        {{ t('settings.title') }}
+      </RouterLink>
     </EmptyState>
 
     <template v-else>
