@@ -120,7 +120,7 @@ const extra = computed(() =>
 
 <template>
   <div class="page stats">
-    <PageHeader :title="t('nav.stats')" :subtitle="store.activeCar?.name" />
+    <PageHeader :title="t('nav.stats')" />
 
     <EmptyState
       v-if="!store.activeCar"

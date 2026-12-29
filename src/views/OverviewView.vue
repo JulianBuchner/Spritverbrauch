@@ -74,7 +74,7 @@ const where = ({ station, source }: Entry) =>
 
 <template>
   <div class="page overview">
-    <PageHeader :title="t('nav.overview')" :subtitle="car?.name" />
+    <PageHeader :title="t('nav.overview')" />
 
     <EmptyState v-if="!car" icon="car" :title="t('cars.none')" :text="t('cars.noneText')">
       <button type="button" class="btn btn-primary" @click="adding = true">

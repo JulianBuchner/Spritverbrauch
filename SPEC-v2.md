@@ -565,6 +565,7 @@ Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
   Fahrzeuge und das gerade gezeigte; bei nur einem entfällt sie) · **Tanken eintragen** · Übersicht ·
   Tankbuch · Preise · Statistik · unten die Zahl aller Tankvorgänge, Einstellungen, Zum Hub.
 - Am Handy ist „Tanken eintragen“ der runde Knopf.
+- Die Seiten wiederholen den Namen des Fahrzeugs nicht unter dem Titel, er steht im Umschalter.
 - Die Seiten nutzen die ganze Breite. Formular und Einstellungen sind schmal und mittig.
 - Löschen geschieht sofort, 8 s lang gibt es „Rückgängig“. Eine Rückfrage gibt es beim Import und bei
   einem Fahrzeug, das Einträge hat.
@@ -572,7 +573,7 @@ Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
 
 ### 9.1 Übersicht (`/`)
 
-1. Seitenkopf: Titel „Übersicht“, darunter Fahrzeugname.
+1. Seitenkopf: Titel „Übersicht“.
 2. **Kennzahlen** (4 Kacheln, umbrechend): Ø Verbrauch (l/100 km), Kosten pro 100 km, Ø €/l,
    Gefahren gesamt (km) mit Gesamtkosten als Unterzeile. Werte und Regeln exakt wie v1 §7
    (Summen über alle, Durchschnitte über `countInStats`), Stichprobenhinweis wie v1.
@@ -591,7 +592,7 @@ Die bestehenden Regeln und Testfälle bleiben; ergänzt wird:
 Alle Einträge des aktiven Fahrzeugs, Sortierung wie v1 §9.2 (absteigend, stabil), als Liste ohne Boxen,
 gruppiert nach Jahren mit der Summe der Kosten je Jahr. Darüber steht „Insgesamt“, abgesetzt von den
 Einträgen (getönte Fläche, große beschriftete Werte): Gefahren, Getankt, Kosten, Ø Verbrauch, Ø Kosten,
-Ø Preis und der Stichprobenhinweis. Der Name des Fahrzeugs steht nicht unter dem Titel.
+Ø Preis und der Stichprobenhinweis.
 
 Spalten ab 1024 px: Datum und Uhrzeit · Tankstelle (oder „Kanister“, Altbestand: nichts) · km · Menge ·
 Verbrauch · €/l · Betrag; ab 1360 px dazu €/100 km und Abstand zum Bestpreis (nur, wenn §7.6 einen
